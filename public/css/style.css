@@ -484,7 +484,13 @@ a:hover { text-decoration: underline; }
   align-self: flex-start;
   border-bottom-left-radius: 4px;
 }
-.msg-ai.streaming::after {
+.msg-content {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+/* Cursor lives on the stable content node: it no longer restarts its blink
+   animation on every streamed token. */
+.msg-ai.streaming .msg-content::after {
   content: '▍';
   animation: blink 0.8s infinite;
 }
@@ -664,6 +670,13 @@ a:hover { text-decoration: underline; }
   border-color: var(--accent);
 }
 .emr-toolbar .btn-accent:hover { background: #047857; }
+.emr-generating {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--primary);
+  white-space: nowrap;
+}
+.emr-generating[hidden] { display: none; }
 
 /* ─── Loading States ─── */
 .loading-overlay {

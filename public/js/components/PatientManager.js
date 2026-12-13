@@ -78,11 +78,16 @@ export class PatientManager {
   }
 
   async _autoSave() {
-    if (!store.state.currentPatient) return;
+    const patient = store.state.currentPatient;
+    if (!patient) return;
     const data = this._getFormData();
     if (!data.name) return;
     try {
-      await db.savePatient({ ...store.state.currentPatient, ...data });
+      await db.savePatient({ ...patient, ...data });
+      // Keep the store in sync so AI generation uses the values the doctor
+      // just typed (previously only the DB was updated, so chat/regenerate
+      // kept sending the stale patient object).
+      store.setState({ currentPatient: { ...patient, ...data } });
     } catch (err) {
       console.warn('Auto-save failed:', err);
     }

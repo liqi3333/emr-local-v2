@@ -534,6 +534,27 @@ function assembleUserPrompt(type, context, registryTypeConfig) {
   throw new Error(`未知的病历类型: ${type}`);
 }
 
+/**
+ * Assemble only the role prompt (role + disease + patient + context data).
+ * Used by the chat panel so a rolePrompt edited in the PromptEditor applies to
+ * chat turns too, without pulling in the "return the full record as JSON"
+ * instructions that are meant for the generation path.
+ */
+function assembleRolePrompt(type, context) {
+  const activeName = getActiveTemplateName();
+  const merged = getMergedTemplate(activeName);
+  const typeConfig = merged.templates[type];
+  if (typeConfig?.rolePrompt) {
+    return replacePlaceholders(typeConfig.rolePrompt, context).trim();
+  }
+
+  const regConfig = recordRegistry.findTypeByTemplateKey(type)?.type || null;
+  if (!regConfig) return '';
+  const disease = context.disease || '';
+  const patientInfo = context.patientInfo || {};
+  return `你是一位经验丰富的普外科主治医师。请根据疾病"${disease}"生成一份结构化${regConfig.label}。${buildContextString('患者基本信息', patientInfo)}`.trim();
+}
+
 // ──────────────────────────────────────────────
 //  Exports
 // ──────────────────────────────────────────────
@@ -552,4 +573,5 @@ module.exports = {
   checkSyncStatus,
   assembleSystemPrompt,
   assembleUserPrompt,
+  assembleRolePrompt,
 };

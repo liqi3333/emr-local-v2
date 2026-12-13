@@ -204,8 +204,11 @@ router.post('/prompts/preview/:templateKey', (req, res) => {
 
     const systemPrompt = promptTemplates.assembleSystemPrompt(templateKey, context);
     const userPrompt = promptTemplates.assembleUserPrompt(templateKey, context);
+    // The chat panel reuses the role text for edit turns (no full-record
+    // instructions there) — see ChatArea._attachSystemContext.
+    const rolePrompt = promptTemplates.assembleRolePrompt(templateKey, context);
 
-    res.json({ systemPrompt, userPrompt });
+    res.json({ systemPrompt, userPrompt, rolePrompt });
   } catch (err) {
     console.error('[POST /prompts/preview/:templateKey]', err.message);
     res.status(400).json({ error: err.message });

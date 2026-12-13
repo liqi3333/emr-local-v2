@@ -11,6 +11,7 @@ import { store } from '../store.js';
 import { db } from '../db.js';
 import * as api from '../services/api.js';
 import { formatGenerationStats } from '../utils/stats.js';
+import { getPatientInfo } from '../utils/patient.js';
 
 function _normalizeValue(v) {
   if (v == null) return '';
@@ -51,6 +52,7 @@ export class EmrPreview {
     this.el = containerEl;
     this._unsub = [];
     this._dataUnsub = null;  // subscription for the active type's storeKey
+    this._progressEl = null; // toolbar progress pill, updated in place
   }
 
   render() {
@@ -71,7 +73,10 @@ export class EmrPreview {
     // would never be in a hardcoded list.
     this._unsub.push(store.subscribe('activeType', () => this._resubscribeDataKey()));
     this._unsub.push(store.subscribe('currentDisease', () => this._renderActiveType()));
-    this._unsub.push(store.subscribe('loading', () => this._renderActiveType()));
+    // Deliberately NOT subscribed to `loading`: swapping the whole panel for
+    // an overlay (and back) re-created every field on each state change and
+    // restarted .emr-content's fadeIn animation — perceived as flicker.
+    // Generation progress is shown by a small pill in the toolbar instead.
     // Re-render when registry changes (fields may have been toggled)
     this._unsub.push(store.subscribe('recordRegistry', () => {
       this._resubscribeDataKey();
@@ -109,7 +114,6 @@ export class EmrPreview {
     }
 
     const data = store.getActiveTypeData();
-    const loading = store.state.loading;
     const disease = store.state.currentDisease;
 
     container.innerHTML = '';
@@ -123,7 +127,9 @@ export class EmrPreview {
       <button data-action="saveAs">📋 另存为新病史</button>
       <button data-action="history">📋 查看历史</button>
       <button data-action="export">📄 导出 MD</button>
+      <span class="emr-generating" hidden></span>
     `;
+    this._progressEl = toolbar.querySelector('.emr-generating');
     container.appendChild(toolbar);
 
     toolbar.addEventListener('click', (e) => {
@@ -137,14 +143,8 @@ export class EmrPreview {
       else if (action === 'export') this._exportMarkdown();
     });
 
-    // Loading
-    if (loading) {
-      const overlay = document.createElement('div');
-      overlay.className = 'loading-overlay';
-      overlay.innerHTML = `<div class="spinner"></div><span style="color:var(--text-secondary)">生成中...</span>`;
-      container.appendChild(overlay);
-      return;
-    }
+    // Keep the existing fields on screen while generating — no overlay swap.
+    // `loading` is intentionally unused here (see _subscribe).
 
     // Render fields from registry
     const content = document.createElement('div');
@@ -217,16 +217,30 @@ export class EmrPreview {
   //  Actions (use unified generateRecord)
   // ──────────────────────────────────────────────
 
+  /** Small toolbar pill — updated in place, never re-renders the panel. */
+  _setGenerationProgress(text) {
+    if (!this._progressEl) return;
+    this._progressEl.hidden = false;
+    this._progressEl.textContent = text;
+  }
+
+  _clearGenerationProgress() {
+    if (!this._progressEl) return;
+    this._progressEl.hidden = true;
+    this._progressEl.textContent = '';
+  }
+
   async _regenerate() {
     if (!store.state.currentDisease) {
       store.toast('info', '请先选择疾病');
       return;
     }
     store.setState({ loading: true, loadingLabel: '重新生成中...', lastGenerationStats: null });
+    this._setGenerationProgress('重新生成中…');
     try {
       const activeType = store.state.activeType;
       const disease = store.state.currentDisease;
-      const patientInfo = store.state.currentPatient || {};
+      const patientInfo = getPatientInfo();
 
       // Build context from contextDependencies (e.g. firstCourse for attending)
       const contextData = store.buildContextData(activeType);
@@ -240,12 +254,18 @@ export class EmrPreview {
           const now = Date.now();
           if (now - lastUpdate < 400) return;
           lastUpdate = now;
+          // Only this tiny span changes — the fields stay mounted.
+          this._setGenerationProgress(`生成中… 已输出 ${received} 字`);
+          // Keeps the chat-area status label in sync (it does not re-render
+          // this panel).
           store.setState({ loadingLabel: `生成中… 已输出 ${received} 字` });
         },
       );
 
       if (result.emr) {
-        store.setTypeData(activeType, result.emr);
+        // Set stats BEFORE the data: only setTypeData triggers a render now,
+        // so the panel is rebuilt once with the final content and stats
+        // together (no double fade-in flash at the end).
         store.setState({
           loading: false,
           loadingLabel: '',
@@ -255,8 +275,11 @@ export class EmrPreview {
             ? { ...result.stats, typeId: activeType }
             : null,
         });
+        this._clearGenerationProgress();
+        store.setTypeData(activeType, result.emr);
         store.toast('success', '病历已更新');
       } else {
+        this._clearGenerationProgress();
         store.setState({
           loading: false,
           loadingLabel: '',
@@ -266,6 +289,7 @@ export class EmrPreview {
         store.toast('error', '生成失败，请重试');
       }
     } catch (err) {
+      this._clearGenerationProgress();
       store.setState({
         loading: false,
         loadingLabel: '',

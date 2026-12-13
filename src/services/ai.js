@@ -65,6 +65,23 @@ function resolveProvider(provider) {
 }
 
 /**
+ * Sampling temperature. Local models follow structured instructions (and emit
+ * valid JSON) far more reliably at a low temperature, so Ollama defaults to
+ * 0.3. Cloud providers keep their own default unless AI_TEMPERATURE is set.
+ */
+function resolveTemperature(provider, override) {
+  const raw = override != null ? override : process.env.AI_TEMPERATURE;
+  if (raw != null && raw !== "") {
+    // Opt-out: send no temperature at all and let the model/server default win
+    // (Ollama Modelfile PARAMETER temperature / provider built-in default).
+    if (/^(default|off|none|inherit|model)$/i.test(String(raw).trim())) return null;
+    const value = Number(raw);
+    if (Number.isFinite(value) && value >= 0 && value <= 2) return value;
+  }
+  return provider === "ollama" ? 0.3 : null;
+}
+
+/**
  * Build the fetch URL, headers, and body for a given provider.
  */
 function buildRequest({
@@ -74,12 +91,15 @@ function buildRequest({
   apiKey,
   baseUrl,
   stream = false,
+  temperature = null,
+  jsonMode = false,
 }) {
   const provider = resolveProvider(rawProvider);
   const config = DEFAULTS[provider];
   const resolvedKey = apiKey || config.apiKey;
   const resolvedBase = baseUrl || config.baseUrl;
   const resolvedModel = model || config.model;
+  const temp = resolveTemperature(provider, temperature);
 
   let url, headers, body;
 
@@ -99,6 +119,9 @@ function buildRequest({
         model: resolvedModel,
         messages,
         stream,
+        // Ollama reads sampling parameters from `options`, unlike the
+        // OpenAI-compatible endpoint which takes them at the top level.
+        options: {},
       };
       // qwen3 等模型默认开启「思考」，在 CPU 推理下会先输出上千个隐藏
       // reasoning token（且 content 始终为空，导致生成失败/看似无响应）。
@@ -106,6 +129,21 @@ function buildRequest({
       if (process.env.OLLAMA_THINK !== "true") {
         body.think = false;
       }
+      if (temp != null) body.options.temperature = temp;
+      // top_p is optional and off by default: unset = Ollama's own default.
+      // Set OLLAMA_TOP_P=0.9 (0~1) in .env to pin it explicitly.
+      const topP = Number(process.env.OLLAMA_TOP_P);
+      if (Number.isFinite(topP) && topP > 0 && topP <= 1) body.options.top_p = topP;
+      // Ollama's default context window is small (4k tokens for many models).
+      // Long EMR prompts plus chat history can exceed it, and a truncated
+      // prompt makes the model ignore instructions. Raise it via .env.
+      const numCtx = Number(process.env.OLLAMA_NUM_CTX);
+      if (Number.isFinite(numCtx) && numCtx > 0) body.options.num_ctx = numCtx;
+      if (Object.keys(body.options).length === 0) delete body.options;
+      // Grammar-constrained JSON: guarantees a parseable object even from a
+      // tiny model. Only used by the record-generation path (the prompt always
+      // asks for JSON there), never by the general chat.
+      if (jsonMode) body.format = "json";
       break;
     }
 
@@ -122,6 +160,11 @@ function buildRequest({
         messages,
         stream,
       };
+      if (temp != null) body.temperature = temp;
+      // Opt-in only: not every OpenAI-compatible server accepts this field.
+      if (jsonMode && process.env.AI_JSON_MODE === "true") {
+        body.response_format = { type: "json_object" };
+      }
       break;
     }
 
@@ -283,10 +326,102 @@ function normalizeOllamaStats(data) {
 }
 
 // ──────────────────────────────────────────────
+//  Timeout / abort helpers
+// ──────────────────────────────────────────────
+
+/**
+ * Read a timeout from .env. `0`, `off`, `none` or `disabled` means "no limit"
+ * — the request is only cancelled when the client disconnects.
+ */
+function envMs(name, fallback) {
+  const raw = process.env[name];
+  if (raw == null || raw === "") return fallback;
+  const trimmed = raw.trim();
+  if (/^(0|off|none|disabled|false)$/i.test(trimmed)) return 0;
+  const v = Number(trimmed);
+  return Number.isFinite(v) && v > 0 ? v : fallback;
+}
+
+function makeAbortError(name, message) {
+  if (typeof DOMException === "function") return new DOMException(message, name);
+  const err = new Error(message);
+  err.name = name;
+  return err;
+}
+
+/**
+ * One AbortController shared by a request. For streams the timer is an
+ * *idle* timeout: call reset() every time a chunk arrives, so a slow but
+ * progressing local generation is never killed. An optional external signal
+ * (client disconnect) also aborts the upstream request.
+ */
+function createAbortGuard({ timeoutMs = 0, idleMs = 0, externalSignal = null }) {
+  const controller = new AbortController();
+  let timer = null;
+
+  const abortWith = (name, message) => {
+    if (controller.signal.aborted) return;
+    controller.abort(makeAbortError(name, message));
+  };
+
+  const arm = (ms) => {
+    if (timer) clearTimeout(timer);
+    timer = null;
+    if (ms > 0) {
+      timer = setTimeout(
+        () => abortWith("TimeoutError", idleMs > 0 ? "AI stream idle timeout" : "AI request timeout"),
+        ms,
+      );
+    }
+  };
+
+  arm(idleMs > 0 ? idleMs : timeoutMs);
+
+  const reset = () => {
+    if (idleMs > 0) arm(idleMs);
+  };
+
+  const onExternalAbort = () => abortWith("AbortError", "客户端已断开连接，请求已取消");
+  if (externalSignal) {
+    if (externalSignal.aborted) onExternalAbort();
+    else externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+  }
+
+  return {
+    signal: controller.signal,
+    reset,
+    cleanup() {
+      if (timer) clearTimeout(timer);
+      timer = null;
+      if (externalSignal) externalSignal.removeEventListener("abort", onExternalAbort);
+    },
+  };
+}
+
+/** Translate undici's raw timeout message into an actionable Chinese one. */
+function friendlyTimeoutError(err, provider, ms, isStream) {
+  const message = err?.message || "";
+  const isTimeout =
+    err?.name === "TimeoutError" ||
+    /aborted due to timeout|idle timeout/i.test(message);
+  if (!isTimeout) return err;
+
+  const secs = Math.max(1, Math.round(ms / 1000));
+  const who = provider === "ollama" ? "本地模型" : "模型服务";
+  const what = isStream
+    ? `${who} ${secs} 秒内没有输出新内容`
+    : `请求在 ${secs} 秒内未完成`;
+  const envKey = isStream ? "AI_STREAM_IDLE_TIMEOUT_MS" : "AI_CALL_TIMEOUT_MS";
+  return new Error(
+    `[${provider}] ${what}，已自动中断。可在 .env 调大 ${envKey} 后重启服务。`,
+  );
+}
+
+// ──────────────────────────────────────────────
 //  SSE line reader (async generator)
 // ──────────────────────────────────────────────
 
-async function* readSSEStream(body, provider, onStats) {
+async function* readSSEStream(body, provider, onStats, onActivity = null) {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
@@ -325,6 +460,7 @@ async function* readSSEStream(body, provider, onStats) {
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
+      if (onActivity) onActivity();
 
       buffer += decoder.decode(value, { stream: true });
       const lines = buffer.split("\n");
@@ -365,7 +501,7 @@ function hasApiKey(provider, apiKey) {
   return false;
 }
 
-async function callAI(provider, model, messages, apiKey, baseUrl, onStats = null) {
+async function callAI(provider, model, messages, apiKey, baseUrl, onStats = null, options = {}) {
 
   // Use mock mode if no API key
   if (!hasApiKey(provider, apiKey)) {
@@ -380,18 +516,30 @@ async function callAI(provider, model, messages, apiKey, baseUrl, onStats = null
     apiKey,
     baseUrl,
     stream: false,
+    temperature: options.temperature ?? null,
+    jsonMode: options.jsonMode === true,
   });
+
+  // Local models on CPU can take several minutes; cloud APIs are much faster.
+  const timeoutMs =
+    options.timeoutMs !== undefined
+      ? options.timeoutMs
+      : envMs("AI_CALL_TIMEOUT_MS", 0); // 0 = no limit
 
   let lastError;
 
   // Simple retry: attempt up to 2 times
   for (let attempt = 0; attempt < 2; attempt++) {
+    const guard = createAbortGuard({
+      timeoutMs,
+      externalSignal: options.signal || null,
+    });
     try {
       const response = await fetch(url, {
         method: "POST",
         headers,
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(300_000), // 5 min timeout (本地小模型 CPU 推理较慢)
+        signal: guard.signal,
       });
 
       if (!response.ok) {
@@ -411,11 +559,15 @@ async function callAI(provider, model, messages, apiKey, baseUrl, onStats = null
       }
       return text;
     } catch (err) {
-      lastError = err;
+      lastError = friendlyTimeoutError(err, resolvedProvider, timeoutMs, false);
+      // The client disconnected — retrying would only waste CPU.
+      if (options.signal?.aborted) throw lastError;
       if (attempt === 0) {
         // Wait 1s before retrying on first failure
         await new Promise((r) => setTimeout(r, 1000));
       }
+    } finally {
+      guard.cleanup();
     }
   }
 
@@ -425,8 +577,11 @@ async function callAI(provider, model, messages, apiKey, baseUrl, onStats = null
 /**
  * Streaming AI call.
  * Returns an AsyncGenerator that yields text chunks.
+ *
+ * options.signal          – abort when the client disconnects
+ * options.idleTimeoutMs   – abort when no chunk arrives for this long
  */
-async function* streamAI(provider, model, messages, apiKey, baseUrl, onStats = null) {
+async function* streamAI(provider, model, messages, apiKey, baseUrl, onStats = null, options = {}) {
 
   // Use mock mode if no API key
   if (!hasApiKey(provider, apiKey)) {
@@ -442,29 +597,53 @@ async function* streamAI(provider, model, messages, apiKey, baseUrl, onStats = n
     apiKey,
     baseUrl,
     stream: true,
+    temperature: options.temperature ?? null,
+    jsonMode: options.jsonMode === true,
   });
 
-  const response = await fetch(url, {
-    method: "POST",
-    headers,
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(600_000), // 10 min timeout (流式输出，本地模型较慢)
+  // Covers both the initial prefill (no bytes yet) and long pauses.
+  const idleMs =
+    options.idleTimeoutMs !== undefined
+      ? options.idleTimeoutMs
+      : envMs("AI_STREAM_IDLE_TIMEOUT_MS", 0); // 0 = no limit
+
+  const guard = createAbortGuard({
+    idleMs,
+    externalSignal: options.signal || null,
   });
 
-  if (!response.ok) {
-    const errorText = await response.text().catch(() => "");
-    throw new Error(
-      `[${resolvedProvider}] HTTP ${response.status}: ${response.statusText} — ${errorText.slice(0, 200)}`,
-    );
-  }
+  try {
+    let response;
+    try {
+      response = await fetch(url, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+        signal: guard.signal,
+      });
+    } catch (err) {
+      throw friendlyTimeoutError(err, resolvedProvider, idleMs, true);
+    }
 
-  if (!response.body) {
-    throw new Error(
-      `[${resolvedProvider}] Response body is null (streaming not supported)`,
-    );
-  }
+    if (!response.ok) {
+      const errorText = await response.text().catch(() => "");
+      throw new Error(
+        `[${resolvedProvider}] HTTP ${response.status}: ${response.statusText} — ${errorText.slice(0, 200)}`,
+      );
+    }
 
-  yield* readSSEStream(response.body, resolvedProvider, onStats);
+    if (!response.body) {
+      throw new Error(
+        `[${resolvedProvider}] Response body is null (streaming not supported)`,
+      );
+    }
+
+    yield* readSSEStream(response.body, resolvedProvider, onStats, guard.reset);
+  } catch (err) {
+    throw friendlyTimeoutError(err, resolvedProvider, idleMs, true);
+  } finally {
+    guard.cleanup();
+  }
 }
 
 module.exports = { callAI, streamAI, resolveProvider, hasApiKey };

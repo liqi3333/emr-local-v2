@@ -58,17 +58,25 @@ router.post('/chat/stream', async (req, res) => {
     Connection: 'keep-alive',
     'X-Accel-Buffering': 'no', // Disable nginx buffering if behind a proxy
   });
+  // Flush immediately: writeHead() alone buffers the headers until the first
+  // write(). Without this, fetch() waits for the model's first token before
+  // resolving, and a slow local model (>60s) trips the client's connect
+  // timeout — which then aborts the upstream request ("Client disconnected").
+  res.flushHeaders();
 
   // Track client disconnection; note: req.on('close') fires after body
   // consumption, not on disconnect — use res.on('close') instead.
+  // The controller also cancels the upstream Ollama request so a closed tab
+  // does not keep the CPU busy generating.
+  const clientAbort = new AbortController();
   let aborted = false;
-  res.on('close', () => { aborted = true; });
+  res.on('close', () => { aborted = true; clientAbort.abort(); });
 
   try {
     let stats = null;
     const stream = ai.streamAI(provider, model, messages, apiKey, baseUrl, (s) => {
       stats = s;
-    });
+    }, { signal: clientAbort.signal });
 
     for await (const chunk of stream) {
       if (aborted) break;
@@ -82,10 +90,10 @@ router.post('/chat/stream', async (req, res) => {
       res.write('data: [DONE]\n\n');
     }
   } catch (err) {
+    // A closed tab is normal — no point logging or writing to a dead socket.
+    if (aborted) return;
     console.error('[POST /api/chat/stream]', err.message);
-    if (!aborted) {
-      res.write(`data: ${JSON.stringify({ error: err.message })}\n\n`);
-    }
+    res.write(`data: ${JSON.stringify({ error: err.message })}\n\n`);
   } finally {
     if (!aborted) {
       res.end();
@@ -164,7 +172,7 @@ function _latestDependencyData(patientId, depType, disease) {
  * Core generation routine shared by the unified endpoint and the
  * deprecated legacy endpoints. Returns { content, emr, parseError? }.
  */
-async function _generateCore(typeConfig, categoryId, reqBody, onToken = null, onStats = null) {
+async function _generateCore(typeConfig, categoryId, reqBody, onToken = null, onStats = null, signal = null) {
   const {
     disease,
     patientInfo = {},
@@ -270,7 +278,7 @@ async function _generateCore(typeConfig, categoryId, reqBody, onToken = null, on
       for await (const chunk of ai.streamAI(useProvider, useModel, messages, useApiKey, useBaseUrl, (s) => {
         stats = s;
         if (onStats) onStats(s);
-      })) {
+      }, { signal, jsonMode: true })) {
         acc += chunk;
         onToken(chunk);
       }
@@ -279,7 +287,7 @@ async function _generateCore(typeConfig, categoryId, reqBody, onToken = null, on
       content = await ai.callAI(useProvider, useModel, messages, useApiKey, useBaseUrl, (s) => {
         stats = s;
         if (onStats) onStats(s);
-      });
+      }, { signal, jsonMode: true });
     }
   }
 
@@ -344,9 +352,11 @@ router.post('/records/:typeId/generate/stream', async (req, res) => {
     Connection: 'keep-alive',
     'X-Accel-Buffering': 'no',
   });
+  res.flushHeaders(); // let the client know the stream is open before prefill
 
   let aborted = false;
-  res.on('close', () => { aborted = true; });
+  const clientAbort = new AbortController();
+  res.on('close', () => { aborted = true; clientAbort.abort(); });
 
   let received = 0;
   try {
@@ -354,7 +364,7 @@ router.post('/records/:typeId/generate/stream', async (req, res) => {
       if (aborted) return;
       received += chunk.length;
       res.write(`data: ${JSON.stringify({ type: 'chunk', content: chunk, received })}\n\n`);
-    });
+    }, null, clientAbort.signal);
 
     if (!aborted) {
       res.write(`data: ${JSON.stringify({
@@ -369,10 +379,9 @@ router.post('/records/:typeId/generate/stream', async (req, res) => {
       res.write('data: [DONE]\n\n');
     }
   } catch (err) {
+    if (aborted) return; // client already gone
     console.error('[POST /api/records/:typeId/generate/stream]', err.message);
-    if (!aborted) {
-      res.write(`data: ${JSON.stringify({ type: 'error', error: err.message })}\n\n`);
-    }
+    res.write(`data: ${JSON.stringify({ type: 'error', error: err.message })}\n\n`);
   } finally {
     if (!aborted) res.end();
   }
@@ -443,12 +452,17 @@ router.post('/emr/generate/stream', async (req, res) => {
     Connection: 'keep-alive',
     'X-Accel-Buffering': 'no',
   });
+  res.flushHeaders(); // let the client know the stream is open before prefill
 
   let aborted = false;
-  res.on('close', () => { aborted = true; });
+  const clientAbort = new AbortController();
+  res.on('close', () => { aborted = true; clientAbort.abort(); });
 
   try {
-    const stream = ai.streamAI(provider, model, messages, apiKey, baseUrl);
+    const stream = ai.streamAI(provider, model, messages, apiKey, baseUrl, null, {
+      signal: clientAbort.signal,
+      jsonMode: true,
+    });
 
     for await (const chunk of stream) {
       if (aborted) break;
@@ -459,10 +473,9 @@ router.post('/emr/generate/stream', async (req, res) => {
       res.write('data: [DONE]\n\n');
     }
   } catch (err) {
+    if (aborted) return; // client already gone
     console.error('[POST /api/emr/generate/stream]', err.message);
-    if (!aborted) {
-      res.write(`data: ${JSON.stringify({ error: err.message })}\n\n`);
-    }
+    res.write(`data: ${JSON.stringify({ error: err.message })}\n\n`);
   } finally {
     if (!aborted) {
       res.end();

@@ -5,11 +5,34 @@
  */
 
 const BASE = '/api';
-const TIMEOUT = 300_000; // 300s for non-streaming calls (本地模型推理较慢)
-const STREAM_TIMEOUT = 660_000; // 660s for streaming calls (流式可长时间输出)
 
-/** Helper: fetch with timeout */
+/**
+ * Timeouts are OFF by default (0 = 无限等待) so a slow local model is never
+ * interrupted. Set these localStorage keys in milliseconds only if you want
+ * a safety net back:
+ *   aiCallTimeoutMs       — non-streaming request
+ *   aiConnectTimeoutMs    — time until SSE headers arrive
+ *   aiStreamIdleTimeoutMs — SSE with no new data
+ * "0" / "off" / "none" also mean disabled.
+ */
+function readTimeout(key) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw == null || raw === '') return 0;
+    if (/^(0|off|none|disabled|false)$/i.test(raw.trim())) return 0;
+    const n = Number(raw);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  } catch {
+    return 0;
+  }
+}
+const TIMEOUT = readTimeout('aiCallTimeoutMs');
+const STREAM_CONNECT_TIMEOUT = readTimeout('aiConnectTimeoutMs');
+const STREAM_IDLE_TIMEOUT = readTimeout('aiStreamIdleTimeoutMs');
+
+/** Helper: fetch with an optional timeout (0 or unset = no limit). */
 async function fetchWithTimeout(url, options, timeoutMs) {
+  if (!(timeoutMs > 0)) return fetch(url, options);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -23,6 +46,48 @@ async function fetchWithTimeout(url, options, timeoutMs) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Open an SSE stream. All timers are optional; with the default settings this
+ * just opens the stream and leaves it alone until the server finishes or the
+ * user closes the tab. reset() is called after every chunk (if enabled).
+ */
+async function openStream(url, options) {
+  const controller = new AbortController();
+  let timer = null;
+  const arm = (ms) => {
+    if (timer) clearTimeout(timer);
+    timer = ms > 0 ? setTimeout(() => controller.abort(), ms) : null;
+  };
+
+  arm(STREAM_CONNECT_TIMEOUT);
+  let res;
+  try {
+    res = await fetch(url, { ...options, signal: controller.signal });
+  } catch (err) {
+    arm(0);
+    if (err.name === 'AbortError' && STREAM_CONNECT_TIMEOUT > 0) {
+      throw new Error(`连接超时（${STREAM_CONNECT_TIMEOUT / 1000}秒），请检查后端服务是否运行`);
+    }
+    throw err;
+  }
+  arm(0);
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: res.statusText }));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+
+  const reset = () => arm(STREAM_IDLE_TIMEOUT);
+  const cleanup = () => arm(0);
+  reset();
+  return { res, reset, cleanup };
+}
+
+/** Turn an abort during body reading into a readable message (opt-in only). */
+function idleAbortMessage() {
+  return `长时间未收到数据（${STREAM_IDLE_TIMEOUT / 1000}秒），已中断。可稍后重试，或减少病历上下文后重试。`;
 }
 
 /** Get active model config from localStorage (shared with Settings panel) */
@@ -79,7 +144,7 @@ export async function chatCompletion(messages, overrides = {}) {
  */
 export async function chatStream(messages, onChunk, overrides = {}) {
   const cfg = getModelConfig();
-  const res = await fetchWithTimeout(`${BASE}/chat/stream`, {
+  const { res, reset, cleanup } = await openStream(`${BASE}/chat/stream`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -89,12 +154,15 @@ export async function chatStream(messages, onChunk, overrides = {}) {
       apiKey: overrides.apiKey || cfg?.apiKey,
       baseUrl: overrides.baseUrl || cfg?.baseUrl,
     }),
-  }, STREAM_TIMEOUT);
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error(err.error || `HTTP ${res.status}`);
+  });
+  try {
+    return await _readSSEStream(res, onChunk, reset);
+  } catch (err) {
+    if (err.name === 'AbortError') throw new Error(idleAbortMessage());
+    throw err;
+  } finally {
+    cleanup();
   }
-  return _readSSEStream(res, onChunk);
 }
 
 // ──────────────────────────────────────────────
@@ -113,7 +181,7 @@ export async function chatStream(messages, onChunk, overrides = {}) {
  */
 export async function generateEMRStream(disease, patientInfo = {}, onChunk, overrides = {}) {
   const cfg = getModelConfig();
-  const res = await fetchWithTimeout(`${BASE}/emr/generate/stream`, {
+  const { res, reset, cleanup } = await openStream(`${BASE}/emr/generate/stream`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -124,16 +192,19 @@ export async function generateEMRStream(disease, patientInfo = {}, onChunk, over
       apiKey: overrides.apiKey || cfg?.apiKey,
       baseUrl: overrides.baseUrl || cfg?.baseUrl,
     }),
-  }, STREAM_TIMEOUT);
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error(err.error || `HTTP ${res.status}`);
+  });
+  try {
+    await _readSSEStream(res, onChunk, reset);
+  } catch (err) {
+    if (err.name === 'AbortError') throw new Error(idleAbortMessage());
+    throw err;
+  } finally {
+    cleanup();
   }
-  await _readSSEStream(res, onChunk);
 }
 
 /** Internal: read SSE stream from response */
-async function _readSSEStream(response, onChunk) {
+async function _readSSEStream(response, onChunk, onActivity = null) {
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
@@ -144,6 +215,7 @@ async function _readSSEStream(response, onChunk) {
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
+      if (onActivity) onActivity();
 
       buffer += decoder.decode(value, { stream: true });
       const lines = buffer.split('\n');
@@ -256,20 +328,14 @@ export async function generateRecordStream(typeId, { disease, patientInfo = {}, 
     baseUrl: overrides.baseUrl || cfg?.baseUrl,
   };
 
-  const res = await fetchWithTimeout(
+  const { res, reset, cleanup } = await openStream(
     `${BASE}/records/${encodeURIComponent(typeId)}/generate/stream`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     },
-    STREAM_TIMEOUT,
   );
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error(err.error || `HTTP ${res.status}`);
-  }
 
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
@@ -296,6 +362,7 @@ export async function generateRecordStream(typeId, { disease, patientInfo = {}, 
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
+      reset();
       buffer += decoder.decode(value, { stream: true });
       const lines = buffer.split('\n');
       buffer = lines.pop() || '';
@@ -307,7 +374,11 @@ export async function generateRecordStream(typeId, { disease, patientInfo = {}, 
     }
     const rest = buffer.trim();
     if (rest.startsWith('data:')) handlePayload(rest.slice(5).trim());
+  } catch (err) {
+    if (err.name === 'AbortError') throw new Error(idleAbortMessage());
+    throw err;
   } finally {
+    cleanup();
     reader.releaseLock();
   }
 

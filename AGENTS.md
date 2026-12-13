@@ -68,4 +68,4 @@ lsof -ti:8000 | xargs kill -9
 - **模型配置统一到 .env**：所有模型配置（API Key、Base URL、Model）存储在 `.env` 文件中。前端 GUI 通过 `GET/PUT /api/settings/env` 读写。`ai.js` 直接从 `process.env` 读取，无 SQLite 回退。
 - **SSE 错误处理**：流式错误必须传递到前端（不能静默吞掉）。POST/SSE 路由用 `res.on('close')` 而非 `req.on('close')`。
 - **`_buildRecordContent` 必须覆盖所有字段**：`database.js` 的 `_buildRecordContent()` 按 type 分支返回 content JSON。新增字段时必须同步更新对应 case，否则 INSERT 时字段丢失。
-- **AI 对话可修改所有病历类型**：`ChatArea.js` 的系统提示词动态获取当前 active type 的 registry 配置，`_tryParseEMR()` 通过 `store.setTypeData(activeType, ...)` 通用路由写入。新增类型时无需改 `_tryParseEMR()`，但需在 `promptTemplates.js` 中配置提示词模板。
+- **AI 对话可修改所有病历类型**：`ChatArea.js` 分两种模式构建提示词——病历为空（或用户说"重新生成/整份病历"）时复用 PromptEditor 模板（`POST /api/prompts/preview/:templateKey`，与「🔄 重新生成」同源）；病历已有内容时使用"只输出被修改字段"的编辑提示词。回复解析在 `public/js/utils/emrUpdate.js`（容忍中文键、无代码块、夹在正文中间、松散 JSON），写入统一走 `store.setTypeData(activeType, ...)`。新增类型时无需改解析逻辑，但需在 `promptTemplates.js` 中配置提示词模板。

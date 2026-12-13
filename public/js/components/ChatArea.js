@@ -16,10 +16,69 @@
 import { store } from '../store.js';
 import * as api from '../services/api.js';
 import { formatGenerationStats } from '../utils/stats.js';
+import { getPatientInfo } from '../utils/patient.js';
+import { parseEmrUpdate } from '../utils/emrUpdate.js';
 
 // Keep the chat prompt bounded so prefill time does not grow with history.
 const MAX_HISTORY_MESSAGES = 8;
 const MAX_HISTORY_CHARS = 2400;
+
+// Explicit "write the whole record again" intent, even when the record is not
+// empty. Single-field edits ("生成鉴别诊断") deliberately do NOT match.
+const FULL_RECORD_RE = /(重新生成|重新写|重写|整份病历|完整病历|全部字段|从头写)/;
+
+// A plain question ("…怎么办？") on an empty record must be answered, not turn
+// into a full-record generation. Only clear question endings are treated as
+// questions so pasted case descriptions keep working.
+const QUESTION_RE = /[?？]\s*$|[吗呢么]$/;
+
+/** Compact patient description used in the chat system prompt. */
+function _formatPatient(p) {
+  if (!p) return '';
+  const parts = [];
+  if (p.name) parts.push(`姓名 ${p.name}`);
+  if (p.gender) parts.push(`性别 ${p.gender}`);
+  if (p.age) parts.push(`年龄 ${p.age}岁`);
+  if (p.bedNo) parts.push(`床号 ${p.bedNo}`);
+  return parts.join('，');
+}
+
+/**
+ * Trim a partially streamed reply down to its human-readable part: drop
+ * everything from the first ``` fence, or from a trailing bare JSON object.
+ * The full text is still kept internally so the field update can be parsed.
+ */
+function _visibleStreamText(text) {
+  if (!text) return '';
+  const trimmed = text.trimStart();
+  // Some prompts make the model answer with JSON only (no prose, no fence).
+  // Nothing is readable there, so the caller shows a progress hint instead.
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) return '';
+
+  const fence = text.indexOf('```');
+  let visible = fence >= 0 ? text.slice(0, fence) : text;
+  const bare = visible.search(/\n\s*\{|\{\s*"/);
+  if (bare >= 0) visible = visible.slice(0, bare);
+  return visible.trimEnd();
+}
+
+/**
+ * Collapse an exact duplicate of the whole text ("X X" → "X").
+ * Small local models occasionally emit the same answer twice; showing it
+ * once keeps the chat readable. Only exact repetitions are collapsed.
+ */
+function _dedupeRepeatedText(text) {
+  const t = (text || '').trim();
+  if (t.length < 40) return text;
+  const min = Math.floor(t.length * 0.4);
+  const max = Math.floor(t.length * 0.6);
+  for (let cut = min; cut <= max; cut++) {
+    const a = t.slice(0, cut).trim();
+    const b = t.slice(cut).trim();
+    if (a && a === b) return a;
+  }
+  return text;
+}
 
 export class ChatArea {
   constructor(containerEl, inputEl, sendBtnEl) {
@@ -28,6 +87,11 @@ export class ChatArea {
     this.sendBtn = sendBtnEl;
     this._unsub = [];
     this._abortController = null;
+    // DOM node of the text inside the currently streaming bubble. Updating
+    // this node directly avoids re-rendering the whole chat on every token
+    // (which restarts every bubble's fade-in animation → visible flicker).
+    this._streamTextEl = null;
+    this._streamFrame = null;
   }
 
   // ────────────────────────────────────────────────────────────────
@@ -149,82 +213,58 @@ export class ChatArea {
     // 3. Build messages array for the API (bounded recent history)
     const apiMessages = this._buildApiMessages();
 
-    // Build system context: disease + current EMR data based on active type
-    if (store.state.currentDisease) {
-      const activeType = store.state.activeType || 'firstCourse';
-      const typeConfig = store.getTypeConfig(activeType);
-      const templateKey = typeConfig?.templateKey || 'emr';
-      const tabLabel = typeConfig?.label || activeType;
-      const contextData = store.buildContextData(activeType, { includeCurrent: true });
+    // 4. Attach the task-appropriate system prompt + the current record.
+    //    The record goes into the latest user message (not the system
+    //    prompt) so the system prefix stays byte-identical between turns
+    //    and Ollama can reuse its KV cache — this is the main first-token
+    //    latency win for local models.
+    await this._attachSystemContext(apiMessages, text);
 
-      // Build context for prompt assembly. Includes contextDependencies
-      // (e.g. firstCourse for attendingRound), not just the active type.
-      const context = { disease: store.state.currentDisease, ...contextData };
-
-      // The template may not reference the active type's own data (e.g. the
-      // attending template only pulls in firstCourse), so append it explicitly
-      // to let the AI edit the record that is currently on screen.
-      const storeKey = typeConfig?.storeKey;
-      const currentValues = storeKey ? contextData[storeKey] : null;
-      const currentBlock = currentValues
-        ? `\n\n当前【${tabLabel}】病历内容：\n${JSON.stringify(currentValues)}`
-        : '';
-
-      try {
-        const { systemPrompt: templatePrompt } = await api.getPromptPreview(templateKey, context);
-
-        // Append chat-specific constraints to the template prompt
-        const systemContent = templatePrompt + currentBlock + `\n\n你是一位经验丰富的普外科主治医师。请回答用户的问题或按其要求修改【${tabLabel}】的病历。\n\n如果用户要求修改病历，请严格按以下步骤执行：\n\n**步骤1：修改用户指定的字段**\n\n**步骤2：保持格式**\n确保每个字段保持专业医学文书格式。\n\n**原则：最小改动**\n只修改与用户要求直接相关的字段。\n\n在回复末尾附加以下格式的 JSON 代码块，包含所有被你**修改过**的字段（完整值，不是增量）：\n\`\`\`json\n{"fieldName": "修改后完整内容"}\n\`\`\`\n字段名必须与上方字段说明中的英文名一致。如果没有字段被修改，则不要输出 JSON 代码块。`;
-        apiMessages.unshift({ role: 'system', content: systemContent });
-      } catch (err) {
-        // Fallback: build system prompt locally if API fails
-        console.warn('[ChatArea] Failed to get prompt preview, using local fallback:', err.message);
-        let systemContent = `当前患者疾病：${store.state.currentDisease}。`;
-        let fieldDesc = '';
-        if (typeConfig?.fields) {
-          fieldDesc = '字段说明：\n' + typeConfig.fields.filter(f => f.enabled !== false).map(f => `- ${f.key}: ${f.label}`).join('\n');
-        }
-        if (Object.keys(contextData).length > 0) {
-          systemContent += `\n相关病历资料：\n${JSON.stringify(contextData, null, 2)}`;
-        }
-        systemContent += `\n\n你是一位经验丰富的普外科主治医师。请回答用户的问题或按其要求修改【${tabLabel}】的病历。\n\n${fieldDesc}\n\n如果用户要求修改病历，请严格按以下步骤执行：\n\n**步骤1：修改用户指定的字段**\n\n**步骤2：保持格式**\n确保每个字段保持专业医学文书格式。\n\n**原则：最小改动**\n只修改与用户要求直接相关的字段。\n\n在回复末尾附加以下格式的 JSON 代码块，包含所有被你**修改过**的字段（完整值，不是增量）：\n\`\`\`json\n{"fieldName": "修改后完整内容"}\n\`\`\`\n字段名必须与上方字段说明中的英文名一致。如果没有字段被修改，则不要输出 JSON 代码块。`;
-        apiMessages.unshift({ role: 'system', content: systemContent });
-      }
-    }
-
+    let raw = '';
     try {
-      // 4. Streaming call
+      // 5. Streaming call
       const result = await api.chatStream(apiMessages, (chunk) => {
-        const current = [...store.state.chatMessages];
-        const last = current[current.length - 1];
-        if (last && last.role === 'assistant') {
-          last.content += chunk;
-          store.setState({ chatMessages: current });
-        }
+        raw += chunk;
+        // Update only the text node of the streaming bubble. Writing to the
+        // store here would re-render every message on every token.
+        this._appendStreamChunk(raw);
       });
       const fullContent = result.text;
 
-      // 5. Mark streaming as complete
+      // 6. Mark streaming as complete. Extract the JSON update block and
+      //    show only the human-readable part in the chat bubble (otherwise
+      //    the record content is repeated verbatim in the JSON block).
+      this._cancelStreamFrame();
       const final = [...store.state.chatMessages];
       const last = final[final.length - 1];
       if (last && last.role === 'assistant') {
         delete last.streaming;
         if (result.stats) last.stats = result.stats;
 
-        // Try to parse JSON response as EMR data
-        if (store.state.currentDisease) {
-          this._tryParseEMR(fullContent);
+        const update = this._parseEmrUpdate(fullContent);
+        if (update.parsed && store.state.currentDisease) {
+          const applied = this._applyEmrUpdate(update.parsed);
+          last.content = update.cleaned
+            || (applied ? this._describeUpdate(update.parsed) : fullContent);
+        } else {
+          last.content = update.cleaned || fullContent;
         }
+        last.content = _dedupeRepeatedText(last.content);
 
         store.setState({ chatMessages: final });
       }
     } catch (err) {
       // 6. Error — toast + stop streaming UI
+      this._cancelStreamFrame();
       store.toast('error', err.message);
 
       const msgs = [...store.state.chatMessages];
       const last = msgs[msgs.length - 1];
       if (last && last.role === 'assistant' && last.streaming) {
+        // Chunks were only painted into the DOM, not written to the store.
+        // Put the visible partial text back before deciding whether to keep
+        // the bubble.
+        last.content = _visibleStreamText(raw);
         if (!last.content) {
           // Empty placeholder — remove it
           msgs.pop();
@@ -240,34 +280,186 @@ export class ChatArea {
   }
 
   /**
-   * Parse AI response for EMR updates.
-   * Looks for a ```json ... ``` code block first, then merges with existing emrData.
-   * Falls back to full-response JSON parse for backward compatibility.
+   * Attach the system prompt that matches the current task, and the current
+   * record to the latest user message.
+   *
+   * Two modes — local models follow explicit, field-complete instructions far
+   * better than a generic "modify the record" prompt:
+   *
+   *  - WRITE (record empty, or the user asked for a full rewrite): reuse the
+   *    PromptEditor template that the 🔄 重新生成 button uses, so chat
+   *    generation gets the same field-by-field writing requirements and custom
+   *    template edits apply to both paths. Falls back to the registry
+   *    descriptions if the preview cannot be fetched.
+   *  - EDIT (record exists): compact prompt that lists every field's writing
+   *    requirements but asks for an output containing ONLY the changed fields.
+   *
+   * Design goals:
+   *  - Stable system prefix across turns → Ollama KV-cache reuse → faster
+   *    first token on CPU inference.
+   *  - Include patient info (name/gender/age/bed) so the AI writes with the
+   *    real patient context.
+   *  - Never repeat the whole record in the reply: JSON carries the fields.
    */
-  _tryParseEMR(content) {
-    let parsed;
+  async _attachSystemContext(apiMessages, userText = '') {
+    const disease = store.state.currentDisease;
+    if (!disease) return;
 
-    // 1. Try to extract JSON from ```json ... ``` block
-    const match = content.match(/```(?:json)?\s*\n?([\s\S]*?)\n?```/);
-    if (match) {
-      try {
-        parsed = JSON.parse(match[1].trim());
-      } catch { /* not valid JSON, fall through */ }
+    const activeType = store.state.activeType || 'firstCourse';
+    const typeConfig = store.getTypeConfig(activeType);
+    if (!typeConfig) return;
+
+    const patientInfo = getPatientInfo();
+    const contextData = store.buildContextData(activeType, { includeCurrent: true });
+    const ownKey = typeConfig.storeKey;
+    const ownData = ownKey ? contextData[ownKey] : null;
+    const hasContent = !!(ownData && Object.keys(ownData).length > 0);
+    const message = userText.trim();
+    const writeMode = FULL_RECORD_RE.test(message) || (!hasContent && !QUESTION_RE.test(message));
+
+    let systemPrompt = '';
+    let userHint = '';
+    let rolePrompt = '';
+
+    // One preview call serves both modes: write mode uses the full template
+    // system prompt, edit mode reuses only the (possibly customised) role text.
+    try {
+      const preview = await api.getPromptPreview(typeConfig.templateKey || activeType, {
+        disease,
+        patientInfo,
+        ...contextData,
+      });
+      userHint = preview.userPrompt || '';
+      rolePrompt = preview.rolePrompt || '';
+      if (writeMode) systemPrompt = preview.systemPrompt || '';
+    } catch {
+      systemPrompt = '';
     }
 
-    // 2. Fallback: try to parse the entire response as JSON
-    if (!parsed) {
-      try {
-        const cleaned = content
-          .replace(/```(?:json)?\s*/gi, '')
-          .replace(/```\s*$/g, '')
-          .trim();
-        parsed = JSON.parse(cleaned);
-      } catch { return; }
+    if (writeMode && systemPrompt) {
+      systemPrompt += '\n\n如果医生只是提问，而不是提供病情资料或要求书写病历，就正常回答，不要输出 JSON。';
+    } else {
+      systemPrompt = this._buildChatSystemPrompt(typeConfig, disease, patientInfo, writeMode, rolePrompt);
     }
 
-    // 3. Route parsed data to the correct store state based on active type
-    if (!parsed) return;
+    apiMessages.unshift({ role: 'system', content: systemPrompt });
+
+    // Current record + dependency data goes into the latest user message so
+    // the system prompt above stays identical between turns. A full rewrite
+    // starts from scratch, exactly like the 重新生成 button.
+    const parts = [];
+    if (!writeMode) {
+      const block = this._formatRecordBlock(contextData);
+      if (block) parts.push(block.trimEnd());
+    }
+    if (writeMode && userHint) parts.push(userHint.trim());
+    if (userText.trim()) {
+      parts.push(writeMode ? `医生提供的信息：${userText.trim()}` : userText.trim());
+    }
+    parts.push(
+      writeMode
+        ? '【本次任务】请输出完整病历 JSON，包含全部字段。'
+        : '【本次任务】如需修改病历，只输出被修改字段的 JSON（英文键）。',
+    );
+
+    for (let i = apiMessages.length - 1; i >= 0; i--) {
+      if (apiMessages[i].role === 'user') {
+        apiMessages[i] = { ...apiMessages[i], content: parts.join('\n\n') };
+        break;
+      }
+    }
+  }
+
+  /**
+   * Fallback chat prompt (also used when the PromptEditor preview is
+   * unavailable). Field keys, labels AND writing requirements are listed so a
+   * small model knows what "整份病史" actually contains — labels alone made it
+   * write a one-paragraph summary per field.
+   *
+   * @param {string} [rolePrompt] - role text from the active PromptEditor
+   *        template, so customised roles also apply to chat edits.
+   */
+  _buildChatSystemPrompt(typeConfig, disease, patientInfo, writeMode, rolePrompt = '') {
+    const fields = (typeConfig?.fields || []).filter(
+      (f) => f.enabled !== false && !/(signed|signature)$/i.test(f.key),
+    );
+    const fieldMap = {};
+    for (const f of fields) {
+      fieldMap[f.key] = f.description ? `${f.label}：${f.description}` : f.label;
+    }
+
+    const patientText = _formatPatient(patientInfo);
+    const lines = [
+      rolePrompt || '你是一位经验丰富的普外科主治医师，正在协助医生书写和修改电子病历。',
+    ];
+    if (!rolePrompt || !rolePrompt.includes(disease)) lines.push(`疾病：${disease}`);
+    if (patientText && (!rolePrompt || !rolePrompt.includes(patientInfo?.name || '\u0000'))) {
+      lines.push(`患者：${patientText}`);
+    }
+    lines.push(
+      `当前病历类型：${typeConfig?.label || ''}`,
+      '',
+      '可编辑字段（JSON 键 → 中文名 / 书写要求）：',
+      JSON.stringify(fieldMap),
+      '',
+      '规则：',
+      '1. 直接、简洁地回答，使用专业医学表述。',
+      '2. 回复末尾必须输出一个 ```json 代码块：键使用上面的英文键，值必须是字符串（换行写成 \\n），不要用数组或嵌套对象。',
+      '3. 不要用中文名作为 JSON 键，不要在 JSON 之外重复病历正文。',
+    );
+    if (writeMode) {
+      lines.push('4. 用户提供了病情资料或要求书写病历时，输出全部字段，且每段内容要完整具体，不要只写一句概括。');
+    } else {
+      lines.push(
+        '4. 只修改用户点名的字段，未提到的字段一律不要输出；被修改字段输出完整的新值。',
+        '5. 若用户要求重新生成整份病历，则输出全部字段。',
+      );
+    }
+    lines.push('6. 若无需修改病历，直接回答，不要输出 JSON。');
+    return lines.join('\n');
+  }
+
+
+  /** Serialize { storeKey: data } into a compact labelled text block. */
+  _formatRecordBlock(contextData) {
+    const reg = store.state.recordRegistry;
+    const labels = {};
+    if (reg && Array.isArray(reg.categories)) {
+      for (const cat of reg.categories) {
+        for (const t of cat.types) {
+          if (t.storeKey) labels[t.storeKey] = t.label;
+        }
+      }
+    }
+
+    const parts = [];
+    for (const [key, value] of Object.entries(contextData || {})) {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
+      if (Object.keys(value).length === 0) continue;
+      parts.push(`${labels[key] || key}：${JSON.stringify(value)}`);
+    }
+    return parts.length ? `当前病历资料：\n${parts.join('\n')}\n` : '';
+  }
+
+  /**
+   * Split an AI reply into the human-readable part and the JSON update block.
+   * Local models are unreliable JSON writers, so the heavy lifting (fences,
+   * prose around the object, Chinese labels, loose formatting) lives in
+   * utils/emrUpdate.js.
+   * @returns {{ parsed: object|null, cleaned: string }}
+   */
+  _parseEmrUpdate(content) {
+    const activeType = store.state.activeType || 'firstCourse';
+    const typeConfig = store.getTypeConfig(activeType);
+    return parseEmrUpdate(content, typeConfig);
+  }
+
+
+  /**
+   * Route parsed fields to the active type's store slot.
+   * @returns {boolean} true when at least one known field was applied
+   */
+  _applyEmrUpdate(parsed) {
     const activeType = store.state.activeType || 'firstCourse';
     const typeConfig = store.getTypeConfig(activeType);
     const enabledKeys = new Set(
@@ -277,20 +469,65 @@ export class ChatArea {
     for (const [k, v] of Object.entries(parsed)) {
       if (enabledKeys.size === 0 || enabledKeys.has(k)) filtered[k] = v;
     }
+    if (Object.keys(filtered).length === 0) return false;
+
     const current = store.getActiveTypeData() || {};
     store.setTypeData(activeType, { ...current, ...filtered });
     // The record content was just modified by chat, so the previous
     // "重新生成" stats no longer describe what is on screen.
     store.setState({ lastGenerationStats: null });
     store.toast('info', '病历已更新');
+    return true;
+  }
+
+  /** Human summary of which fields were updated (used when the AI sent no prose). */
+  _describeUpdate(parsed) {
+    const activeType = store.state.activeType || 'firstCourse';
+    const typeConfig = store.getTypeConfig(activeType);
+    const labelByKey = {};
+    for (const f of typeConfig?.fields || []) labelByKey[f.key] = f.label;
+    const names = Object.keys(parsed).map((k) => labelByKey[k] || k);
+    return names.length ? `✅ 已更新病历字段：${names.join('、')}` : '✅ 病历已更新';
   }
 
   // ────────────────────────────────────────────────────────────────
   //  Render messages
   // ────────────────────────────────────────────────────────────────
 
+  /**
+   * Paint a streaming chunk straight into the existing bubble's text node.
+   * Coalesced with requestAnimationFrame so fast providers don't cause a
+   * layout thrash; the bubble element (and its CSS blink animation) stays
+   * mounted the whole time.
+   */
+  _appendStreamChunk(raw) {
+    this._streamRaw = raw;
+    if (this._streamFrame) return;
+    this._streamFrame = requestAnimationFrame(() => {
+      this._streamFrame = null;
+      const streamed = this._streamRaw || '';
+      const visible = _visibleStreamText(streamed);
+      if (this._streamTextEl) {
+        // A JSON-only reply has nothing readable until it is done — show a
+        // progress hint instead of an apparently frozen "思考中...".
+        this._streamTextEl.textContent = visible
+          || (streamed ? `正在生成病历…（已输出 ${streamed.length} 字）` : '思考中...');
+        this.container.scrollTop = this.container.scrollHeight;
+      }
+    });
+  }
+
+  _cancelStreamFrame() {
+    if (this._streamFrame) {
+      cancelAnimationFrame(this._streamFrame);
+      this._streamFrame = null;
+    }
+    this._streamTextEl = null;
+  }
+
   renderMessages() {
     this.container.innerHTML = '';
+    this._streamTextEl = null;
 
     const messages = store.state.chatMessages;
 
@@ -320,15 +557,13 @@ export class ChatArea {
         contentDiv.textContent = msg.content;
       } else {
         const displayText = msg.content || (msg.streaming ? '思考中...' : '');
-        contentDiv.textContent = displayText;
-
-        // Blinking cursor for active streaming
-        if (msg.streaming && msg.content) {
-          const cursor = document.createElement('span');
-          cursor.className = 'cursor';
-          cursor.textContent = '▌';
-          contentDiv.appendChild(cursor);
-        }
+        // Dedicated text node: streaming updates only this node, while the
+        // bubble itself (and its ::after blink cursor) stays untouched.
+        const textSpan = document.createElement('span');
+        textSpan.className = 'msg-text';
+        textSpan.textContent = displayText;
+        contentDiv.appendChild(textSpan);
+        if (msg.streaming) this._streamTextEl = textSpan;
       }
       div.appendChild(contentDiv);
 
@@ -381,6 +616,7 @@ export class ChatArea {
       this._abortController = null;
     }
 
+    this._cancelStreamFrame();
     this.container.innerHTML = '';
   }
 }
