@@ -78,25 +78,30 @@ class EMRDatabase {
         diagnosis TEXT DEFAULT '',
         analysis TEXT DEFAULT '',
         treatment TEXT DEFAULT '',
+        attendingPrecautions TEXT DEFAULT '',
         signed TEXT DEFAULT '',
         supplementHistory TEXT DEFAULT '',
         chiefSummary TEXT DEFAULT '',
         chiefDiagnosis TEXT DEFAULT '',
         chiefAnalysis TEXT DEFAULT '',
         chiefTreatment TEXT DEFAULT '',
+        chiefPrecautions TEXT DEFAULT '',
         chiefSigned TEXT DEFAULT '',
+        dailyRecord TEXT DEFAULT '',
         preopDiagnosis TEXT DEFAULT '',
         preopIndication TEXT DEFAULT '',
         preopPlan TEXT DEFAULT '',
         preopPreparation TEXT DEFAULT '',
         preopRisk TEXT DEFAULT '',
         preopSigned TEXT DEFAULT '',
+        discussionModerator TEXT DEFAULT '',
         discussionParticipants TEXT DEFAULT '',
         discussionCaseSummary TEXT DEFAULT '',
         discussionDiagnosis TEXT DEFAULT '',
         discussionContent TEXT DEFAULT '',
         discussionConclusion TEXT DEFAULT '',
         discussionSigned TEXT DEFAULT '',
+        surgeryDate TEXT DEFAULT '',
         surgeryName TEXT DEFAULT '',
         surgerySurgeon TEXT DEFAULT '',
         surgeryAssistant TEXT DEFAULT '',
@@ -104,6 +109,12 @@ class EMRDatabase {
         surgeryProcess TEXT DEFAULT '',
         surgeryFindings TEXT DEFAULT '',
         surgerySigned TEXT DEFAULT '',
+        postopSurgeryDate TEXT DEFAULT '',
+        postopSurgeryName TEXT DEFAULT '',
+        postopSteps TEXT DEFAULT '',
+        postopManagement TEXT DEFAULT '',
+        postopPrecautions TEXT DEFAULT '',
+        postopDailyRecord TEXT DEFAULT '',
         dischargeAdmissionDate TEXT DEFAULT '',
         dischargeDate TEXT DEFAULT '',
         dischargeDiagnosis TEXT DEFAULT '',
@@ -111,6 +122,22 @@ class EMRDatabase {
         dischargeOutcome TEXT DEFAULT '',
         dischargeAdvice TEXT DEFAULT '',
         dischargeSigned TEXT DEFAULT '',
+        deathAdmissionDate TEXT DEFAULT '',
+        deathTime TEXT DEFAULT '',
+        deathAdmissionStatus TEXT DEFAULT '',
+        deathTreatmentCourse TEXT DEFAULT '',
+        deathCause TEXT DEFAULT '',
+        deathDiagnosis TEXT DEFAULT '',
+        deathDiscussionModerator TEXT DEFAULT '',
+        deathDiscussionParticipants TEXT DEFAULT '',
+        deathDiscussionSummary TEXT DEFAULT '',
+        deathDiscussionContent TEXT DEFAULT '',
+        deathDiscussionConclusion TEXT DEFAULT '',
+        difficultModerator TEXT DEFAULT '',
+        difficultParticipants TEXT DEFAULT '',
+        difficultSummary TEXT DEFAULT '',
+        difficultContent TEXT DEFAULT '',
+        difficultConclusion TEXT DEFAULT '',
         category TEXT DEFAULT 'clinicalRecords',
         createdAt TEXT NOT NULL,
         updatedAt TEXT NOT NULL,
@@ -217,6 +244,137 @@ class EMRDatabase {
           );
           if (cols.has('chiefNotes')) {
             db.exec('ALTER TABLE records DROP COLUMN chiefNotes');
+          }
+        },
+      },
+      {
+        version: 3,
+        run: (db) => {
+          // Add dailyCourse columns (and any other new RECORD_DATA_COLUMNS)
+          const existingCols = new Set(
+            db.prepare('PRAGMA table_info(records)').all().map(c => c.name)
+          );
+          for (const col of RECORD_DATA_COLUMNS) {
+            if (!existingCols.has(col)) {
+              _validateIdent(col);
+              db.exec(`ALTER TABLE records ADD COLUMN ${col} TEXT DEFAULT ''`);
+            }
+          }
+        },
+      },
+      {
+        version: 4,
+        run: (db) => {
+          // Ensure merged dailyRecord column exists for dailyCourse
+          const existingCols = new Set(
+            db.prepare('PRAGMA table_info(records)').all().map(c => c.name)
+          );
+          if (!existingCols.has('dailyRecord')) {
+            db.exec("ALTER TABLE records ADD COLUMN dailyRecord TEXT DEFAULT ''");
+          }
+        },
+      },
+      {
+        version: 5,
+        run: (db) => {
+          // Add postopFirstCourse columns
+          const existingCols = new Set(
+            db.prepare('PRAGMA table_info(records)').all().map(c => c.name)
+          );
+          for (const col of ['postopSurgeryDate', 'postopSurgeryName', 'postopSteps', 'postopManagement', 'postopPrecautions']) {
+            if (!existingCols.has(col)) {
+              _validateIdent(col);
+              db.exec(`ALTER TABLE records ADD COLUMN ${col} TEXT DEFAULT ''`);
+            }
+          }
+        },
+      },
+      {
+        version: 6,
+        run: (db) => {
+          const existingCols = new Set(
+            db.prepare('PRAGMA table_info(records)').all().map(c => c.name)
+          );
+          if (!existingCols.has('surgeryDate')) {
+            db.exec("ALTER TABLE records ADD COLUMN surgeryDate TEXT DEFAULT ''");
+          }
+        },
+      },
+      {
+        version: 7,
+        run: (db) => {
+          const existingCols = new Set(
+            db.prepare('PRAGMA table_info(records)').all().map(c => c.name)
+          );
+          if (!existingCols.has('postopDailyRecord')) {
+            db.exec("ALTER TABLE records ADD COLUMN postopDailyRecord TEXT DEFAULT ''");
+          }
+        },
+      },
+      {
+        version: 8,
+        run: (db) => {
+          const existingCols = new Set(
+            db.prepare('PRAGMA table_info(records)').all().map(c => c.name)
+          );
+          for (const col of ['attendingPrecautions', 'chiefPrecautions']) {
+            if (!existingCols.has(col)) {
+              _validateIdent(col);
+              db.exec(`ALTER TABLE records ADD COLUMN ${col} TEXT DEFAULT ''`);
+            }
+          }
+        },
+      },
+      {
+        version: 9,
+        run: (db) => {
+          const existingCols = new Set(
+            db.prepare('PRAGMA table_info(records)').all().map(c => c.name)
+          );
+          if (!existingCols.has('discussionModerator')) {
+            db.exec("ALTER TABLE records ADD COLUMN discussionModerator TEXT DEFAULT ''");
+          }
+        },
+      },
+      {
+        version: 10,
+        run: (db) => {
+          const existingCols = new Set(
+            db.prepare('PRAGMA table_info(records)').all().map(c => c.name)
+          );
+          for (const col of ['deathAdmissionDate', 'deathTime', 'deathAdmissionStatus', 'deathTreatmentCourse', 'deathCause', 'deathDiagnosis']) {
+            if (!existingCols.has(col)) {
+              _validateIdent(col);
+              db.exec(`ALTER TABLE records ADD COLUMN ${col} TEXT DEFAULT ''`);
+            }
+          }
+        },
+      },
+      {
+        version: 11,
+        run: (db) => {
+          const existingCols = new Set(
+            db.prepare('PRAGMA table_info(records)').all().map(c => c.name)
+          );
+          for (const col of ['deathDiscussionModerator', 'deathDiscussionParticipants', 'deathDiscussionSummary', 'deathDiscussionContent', 'deathDiscussionConclusion']) {
+            if (!existingCols.has(col)) {
+              _validateIdent(col);
+              db.exec(`ALTER TABLE records ADD COLUMN ${col} TEXT DEFAULT ''`);
+            }
+          }
+        },
+      },
+      {
+        version: 12,
+        run: (db) => {
+          const existingCols = new Set(
+            db.prepare('PRAGMA table_info(records)').all().map(c => c.name)
+          );
+          for (const col of ['difficultModerator', 'difficultParticipants', 'difficultSummary', 'difficultContent', 'difficultConclusion']) {
+            if (!existingCols.has(col)) {
+              _validateIdent(col);
+              db.exec(`ALTER TABLE records ADD COLUMN ${col} TEXT DEFAULT ''`);
+            }
           }
         },
       },
@@ -437,6 +595,7 @@ class EMRDatabase {
           diagnosis: record.diagnosis || '',
           analysis: record.analysis || '',
           treatment: record.treatment || '',
+          attendingPrecautions: record.attendingPrecautions || '',
           signed: record.signed || ''
         };
       case 'chiefRound':
@@ -445,7 +604,12 @@ class EMRDatabase {
           chiefDiagnosis: record.chiefDiagnosis || '',
           chiefAnalysis: record.chiefAnalysis || '',
           chiefTreatment: record.chiefTreatment || '',
+          chiefPrecautions: record.chiefPrecautions || '',
           chiefSigned: record.chiefSigned || ''
+        };
+      case 'dailyCourse':
+        return {
+          dailyRecord: record.dailyRecord || ''
         };
       case 'preop':
         return {
@@ -458,6 +622,7 @@ class EMRDatabase {
         };
       case 'discussion':
         return {
+          discussionModerator: record.discussionModerator || '',
           discussionParticipants: record.discussionParticipants || '',
           discussionCaseSummary: record.discussionCaseSummary || '',
           discussionDiagnosis: record.discussionDiagnosis || '',
@@ -467,6 +632,7 @@ class EMRDatabase {
         };
       case 'surgery':
         return {
+          surgeryDate: record.surgeryDate || '',
           surgeryName: record.surgeryName || '',
           surgerySurgeon: record.surgerySurgeon || '',
           surgeryAssistant: record.surgeryAssistant || '',
@@ -474,6 +640,18 @@ class EMRDatabase {
           surgeryProcess: record.surgeryProcess || '',
           surgeryFindings: record.surgeryFindings || '',
           surgerySigned: record.surgerySigned || ''
+        };
+      case 'postopFirstCourse':
+        return {
+          postopSurgeryDate: record.postopSurgeryDate || '',
+          postopSurgeryName: record.postopSurgeryName || '',
+          postopSteps: record.postopSteps || '',
+          postopManagement: record.postopManagement || '',
+          postopPrecautions: record.postopPrecautions || ''
+        };
+      case 'postopDailyCourse':
+        return {
+          postopDailyRecord: record.postopDailyRecord || ''
         };
       case 'discharge':
         return {
@@ -484,6 +662,31 @@ class EMRDatabase {
           dischargeOutcome: record.dischargeOutcome || '',
           dischargeAdvice: record.dischargeAdvice || '',
           dischargeSigned: record.dischargeSigned || ''
+        };
+      case 'deathSummary':
+        return {
+          deathAdmissionDate: record.deathAdmissionDate || '',
+          deathTime: record.deathTime || '',
+          deathAdmissionStatus: record.deathAdmissionStatus || '',
+          deathTreatmentCourse: record.deathTreatmentCourse || '',
+          deathCause: record.deathCause || '',
+          deathDiagnosis: record.deathDiagnosis || ''
+        };
+      case 'deathDiscussion':
+        return {
+          deathDiscussionModerator: record.deathDiscussionModerator || '',
+          deathDiscussionParticipants: record.deathDiscussionParticipants || '',
+          deathDiscussionSummary: record.deathDiscussionSummary || '',
+          deathDiscussionContent: record.deathDiscussionContent || '',
+          deathDiscussionConclusion: record.deathDiscussionConclusion || ''
+        };
+      case 'difficultDiscussion':
+        return {
+          difficultModerator: record.difficultModerator || '',
+          difficultParticipants: record.difficultParticipants || '',
+          difficultSummary: record.difficultSummary || '',
+          difficultContent: record.difficultContent || '',
+          difficultConclusion: record.difficultConclusion || ''
         };
       case 'surgeryConsent':
         return {

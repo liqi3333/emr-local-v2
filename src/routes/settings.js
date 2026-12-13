@@ -9,7 +9,7 @@ const { updateEnvConfig, getAllEnvConfig } = require('../services/envWriter');
 const router = Router();
 
 // Valid provider list
-const VALID_PROVIDERS = ['openai', 'claude', 'gemini', 'deepseek', 'ollama'];
+const VALID_PROVIDERS = ['openai', 'claude', 'gemini', 'deepseek', 'openrouter', 'ollama', 'custom'];
 
 // ──────────────────────────────────────────────
 //  PUT /api/settings/env
@@ -24,8 +24,7 @@ router.put('/settings/env', (req, res) => {
     }
 
     // Validate provider
-    const validProviders = ['openai', 'claude', 'gemini', 'deepseek', 'ollama'];
-    if (!validProviders.includes(provider)) {
+    if (!VALID_PROVIDERS.includes(provider)) {
       return res.status(400).json({ success: false, error: `Invalid provider: ${provider}` });
     }
 

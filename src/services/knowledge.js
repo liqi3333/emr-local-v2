@@ -22,7 +22,7 @@ const KB_ROOT = path.join(__dirname, '../data/medical-files');
 const _maxCharsEnv = process.env.KNOWLEDGE_MAX_CHARS;
 const MAX_CHARS = _maxCharsEnv && Number.isFinite(Number(_maxCharsEnv))
   ? Number(_maxCharsEnv)
-  : 8000;
+  : 2000;
 
 // ──────────────────────────────────────────────
 //  Path safety

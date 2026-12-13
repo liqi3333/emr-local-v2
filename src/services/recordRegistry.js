@@ -201,6 +201,350 @@ function migrateDependencyChain() {
   return changed;
 }
 
+// ──────────────────────────────────────────────
+//  One-time migration: add 日常病程录 (dailyCourse) after 主任查房 (chiefRound)
+// ──────────────────────────────────────────────
+
+const DAILY_COURSE_MIGRATION_KEY = 'migration_daily_course_v4';
+
+function migrateDailyCourseType() {
+  if (db.getSetting(DAILY_COURSE_MIGRATION_KEY) === 'done') return false;
+
+  const registry = getRegistry();
+  if (!registry) return false;
+
+  const defaultClinical = DEFAULT_REGISTRY.categories?.find(c => c.id === 'clinicalRecords');
+  const defaultDaily = defaultClinical?.types?.find(t => t.id === 'dailyCourse');
+  if (!defaultDaily) return false;
+
+  let changed = false;
+  const clinical = (registry.categories || []).find(c => c.id === 'clinicalRecords');
+  if (clinical && Array.isArray(clinical.types)) {
+    const existing = clinical.types.find(t => t.id === 'dailyCourse');
+    if (!existing) {
+      const chiefIdx = clinical.types.findIndex(t => t.id === 'chiefRound');
+      const insertIdx = chiefIdx !== -1 ? chiefIdx + 1 : clinical.types.length;
+      clinical.types.splice(insertIdx, 0, JSON.parse(JSON.stringify(defaultDaily)));
+      clinical.types.forEach((t, idx) => { t.sortOrder = idx; });
+      changed = true;
+    } else {
+      existing.fields = JSON.parse(JSON.stringify(defaultDaily.fields));
+      changed = true;
+    }
+  }
+
+  if (changed) saveRegistry(registry);
+  db.setSetting(DAILY_COURSE_MIGRATION_KEY, 'done');
+  return changed;
+}
+
+// ──────────────────────────────────────────────
+//  One-time migration: add 术后首次病程录 (postopFirstCourse) after 手术记录 (surgery)
+// ──────────────────────────────────────────────
+
+const POSTOP_FIRST_COURSE_MIGRATION_KEY = 'migration_postop_first_course_v3';
+
+function migratePostopFirstCourseType() {
+  if (db.getSetting(POSTOP_FIRST_COURSE_MIGRATION_KEY) === 'done') return false;
+
+  const registry = getRegistry();
+  if (!registry) return false;
+
+  const defaultClinical = DEFAULT_REGISTRY.categories?.find(c => c.id === 'clinicalRecords');
+  const defaultPostop = defaultClinical?.types?.find(t => t.id === 'postopFirstCourse');
+  if (!defaultPostop) return false;
+
+  let changed = false;
+  const clinical = (registry.categories || []).find(c => c.id === 'clinicalRecords');
+  if (clinical && Array.isArray(clinical.types)) {
+    const existing = clinical.types.find(t => t.id === 'postopFirstCourse');
+    if (!existing) {
+      const surgeryIdx = clinical.types.findIndex(t => t.id === 'surgery');
+      const insertIdx = surgeryIdx !== -1 ? surgeryIdx + 1 : clinical.types.length;
+      clinical.types.splice(insertIdx, 0, JSON.parse(JSON.stringify(defaultPostop)));
+      clinical.types.forEach((t, idx) => { t.sortOrder = idx; });
+      changed = true;
+    } else {
+      existing.contextDependencies = [...defaultPostop.contextDependencies];
+      existing.fields = JSON.parse(JSON.stringify(defaultPostop.fields));
+      changed = true;
+    }
+  }
+
+  if (changed) saveRegistry(registry);
+  db.setSetting(POSTOP_FIRST_COURSE_MIGRATION_KEY, 'done');
+  return changed;
+}
+
+// ──────────────────────────────────────────────
+//  One-time migration: add 手术日期 (surgeryDate) to 手术记录 (surgery)
+// ──────────────────────────────────────────────
+
+const SURGERY_DATE_MIGRATION_KEY = 'migration_surgery_date_v1';
+
+function migrateSurgeryDateField() {
+  if (db.getSetting(SURGERY_DATE_MIGRATION_KEY) === 'done') return false;
+
+  const registry = getRegistry();
+  if (!registry) return false;
+
+  const defaultClinical = DEFAULT_REGISTRY.categories?.find(c => c.id === 'clinicalRecords');
+  const defaultSurgery = defaultClinical?.types?.find(t => t.id === 'surgery');
+  const defaultDateField = defaultSurgery?.fields?.find(f => f.key === 'surgeryDate');
+  if (!defaultDateField) return false;
+
+  let changed = false;
+  const clinical = (registry.categories || []).find(c => c.id === 'clinicalRecords');
+  const surgery = clinical?.types?.find(t => t.id === 'surgery');
+  if (surgery && Array.isArray(surgery.fields) && !surgery.fields.some(f => f.key === 'surgeryDate')) {
+    surgery.fields.unshift(JSON.parse(JSON.stringify(defaultDateField)));
+    changed = true;
+  }
+
+  if (changed) saveRegistry(registry);
+  db.setSetting(SURGERY_DATE_MIGRATION_KEY, 'done');
+  return changed;
+}
+
+// ──────────────────────────────────────────────
+//  One-time migration: add 术后日常病程录 (postopDailyCourse) after 术后首次病程录 (postopFirstCourse)
+// ──────────────────────────────────────────────
+
+const POSTOP_DAILY_COURSE_MIGRATION_KEY = 'migration_postop_daily_course_v1';
+
+function migratePostopDailyCourseType() {
+  if (db.getSetting(POSTOP_DAILY_COURSE_MIGRATION_KEY) === 'done') return false;
+
+  const registry = getRegistry();
+  if (!registry) return false;
+
+  const defaultClinical = DEFAULT_REGISTRY.categories?.find(c => c.id === 'clinicalRecords');
+  const defaultPostopDaily = defaultClinical?.types?.find(t => t.id === 'postopDailyCourse');
+  if (!defaultPostopDaily) return false;
+
+  let changed = false;
+  const clinical = (registry.categories || []).find(c => c.id === 'clinicalRecords');
+  if (clinical && Array.isArray(clinical.types)) {
+    if (!clinical.types.some(t => t.id === 'postopDailyCourse')) {
+      const postopFirstIdx = clinical.types.findIndex(t => t.id === 'postopFirstCourse');
+      const insertIdx = postopFirstIdx !== -1 ? postopFirstIdx + 1 : clinical.types.length;
+      clinical.types.splice(insertIdx, 0, JSON.parse(JSON.stringify(defaultPostopDaily)));
+      clinical.types.forEach((t, idx) => { t.sortOrder = idx; });
+      changed = true;
+    }
+  }
+
+  if (changed) saveRegistry(registry);
+  db.setSetting(POSTOP_DAILY_COURSE_MIGRATION_KEY, 'done');
+  return changed;
+}
+
+// ──────────────────────────────────────────────
+//  One-time migration: remove all signature fields from every record type
+// ──────────────────────────────────────────────
+
+const REMOVE_SIGNATURES_MIGRATION_KEY = 'migration_remove_signatures_v1';
+
+function migrateRemoveSignatures() {
+  if (db.getSetting(REMOVE_SIGNATURES_MIGRATION_KEY) === 'done') return false;
+
+  const registry = getRegistry();
+  if (!registry) return false;
+
+  let changed = false;
+  for (const cat of registry.categories || []) {
+    for (const type of cat.types || []) {
+      if (!Array.isArray(type.fields)) continue;
+      const filtered = type.fields.filter(f => !/(signed|signature)$/i.test(f.key));
+      if (filtered.length !== type.fields.length) {
+        type.fields = filtered;
+        changed = true;
+      }
+    }
+  }
+
+  if (changed) saveRegistry(registry);
+  db.setSetting(REMOVE_SIGNATURES_MIGRATION_KEY, 'done');
+  return changed;
+}
+
+// ──────────────────────────────────────────────
+//  One-time migration: add 注意事项 to attendingRound & chiefRound
+// ──────────────────────────────────────────────
+
+const ROUND_PRECAUTIONS_MIGRATION_KEY = 'migration_round_precautions_v1';
+
+function migrateRoundPrecautionsFields() {
+  if (db.getSetting(ROUND_PRECAUTIONS_MIGRATION_KEY) === 'done') return false;
+
+  const registry = getRegistry();
+  if (!registry) return false;
+
+  const defaultClinical = DEFAULT_REGISTRY.categories?.find(c => c.id === 'clinicalRecords');
+  const targets = [
+    { typeId: 'attendingRound', fieldKey: 'attendingPrecautions' },
+    { typeId: 'chiefRound', fieldKey: 'chiefPrecautions' },
+  ];
+
+  let changed = false;
+  const clinical = (registry.categories || []).find(c => c.id === 'clinicalRecords');
+  if (clinical && Array.isArray(clinical.types)) {
+    for (const { typeId, fieldKey } of targets) {
+      const defField = defaultClinical?.types?.find(t => t.id === typeId)?.fields?.find(f => f.key === fieldKey);
+      const dbType = clinical.types.find(t => t.id === typeId);
+      if (defField && dbType && Array.isArray(dbType.fields) && !dbType.fields.some(f => f.key === fieldKey)) {
+        dbType.fields.push(JSON.parse(JSON.stringify(defField)));
+        changed = true;
+      }
+    }
+  }
+
+  if (changed) saveRegistry(registry);
+  db.setSetting(ROUND_PRECAUTIONS_MIGRATION_KEY, 'done');
+  return changed;
+}
+
+// ──────────────────────────────────────────────
+//  One-time migration: add 主持人 (discussionModerator) & update 术前讨论 fields
+// ──────────────────────────────────────────────
+
+const DISCUSSION_MODERATOR_MIGRATION_KEY = 'migration_discussion_moderator_v1';
+
+function migrateDiscussionModeratorField() {
+  if (db.getSetting(DISCUSSION_MODERATOR_MIGRATION_KEY) === 'done') return false;
+
+  const registry = getRegistry();
+  if (!registry) return false;
+
+  const defaultClinical = DEFAULT_REGISTRY.categories?.find(c => c.id === 'clinicalRecords');
+  const defaultDiscussion = defaultClinical?.types?.find(t => t.id === 'discussion');
+  if (!defaultDiscussion) return false;
+
+  let changed = false;
+  const clinical = (registry.categories || []).find(c => c.id === 'clinicalRecords');
+  const dbDiscussion = clinical?.types?.find(t => t.id === 'discussion');
+  if (dbDiscussion && Array.isArray(dbDiscussion.fields)) {
+    const defFieldMap = new Map(defaultDiscussion.fields.map(f => [f.key, f]));
+    const modField = defFieldMap.get('discussionModerator');
+    if (modField && !dbDiscussion.fields.some(f => f.key === 'discussionModerator')) {
+      dbDiscussion.fields.unshift(JSON.parse(JSON.stringify(modField)));
+      changed = true;
+    }
+    for (const field of dbDiscussion.fields) {
+      if (['discussionParticipants', 'discussionContent', 'discussionConclusion'].includes(field.key)) {
+        const def = defFieldMap.get(field.key);
+        if (def && field.description !== def.description) {
+          field.description = def.description;
+          changed = true;
+        }
+      }
+    }
+  }
+
+  if (changed) saveRegistry(registry);
+  db.setSetting(DISCUSSION_MODERATOR_MIGRATION_KEY, 'done');
+  return changed;
+}
+
+// ──────────────────────────────────────────────
+//  One-time migration: add 死亡小结 (deathSummary) after 出院小结 (discharge)
+// ──────────────────────────────────────────────
+
+const DEATH_SUMMARY_MIGRATION_KEY = 'migration_death_summary_v1';
+
+function migrateDeathSummaryType() {
+  if (db.getSetting(DEATH_SUMMARY_MIGRATION_KEY) === 'done') return false;
+
+  const registry = getRegistry();
+  if (!registry) return false;
+
+  const defaultClinical = DEFAULT_REGISTRY.categories?.find(c => c.id === 'clinicalRecords');
+  const defaultDeath = defaultClinical?.types?.find(t => t.id === 'deathSummary');
+  if (!defaultDeath) return false;
+
+  let changed = false;
+  const clinical = (registry.categories || []).find(c => c.id === 'clinicalRecords');
+  if (clinical && Array.isArray(clinical.types)) {
+    if (!clinical.types.some(t => t.id === 'deathSummary')) {
+      const dischargeIdx = clinical.types.findIndex(t => t.id === 'discharge');
+      const insertIdx = dischargeIdx !== -1 ? dischargeIdx + 1 : clinical.types.length;
+      clinical.types.splice(insertIdx, 0, JSON.parse(JSON.stringify(defaultDeath)));
+      clinical.types.forEach((t, idx) => { t.sortOrder = idx; });
+      changed = true;
+    }
+  }
+
+  if (changed) saveRegistry(registry);
+  db.setSetting(DEATH_SUMMARY_MIGRATION_KEY, 'done');
+  return changed;
+}
+
+// ──────────────────────────────────────────────
+//  One-time migration: add 死亡讨论 (deathDiscussion) after 死亡小结 (deathSummary)
+// ──────────────────────────────────────────────
+
+const DEATH_DISCUSSION_MIGRATION_KEY = 'migration_death_discussion_v1';
+
+function migrateDeathDiscussionType() {
+  if (db.getSetting(DEATH_DISCUSSION_MIGRATION_KEY) === 'done') return false;
+
+  const registry = getRegistry();
+  if (!registry) return false;
+
+  const defaultClinical = DEFAULT_REGISTRY.categories?.find(c => c.id === 'clinicalRecords');
+  const defaultDeathDisc = defaultClinical?.types?.find(t => t.id === 'deathDiscussion');
+  if (!defaultDeathDisc) return false;
+
+  let changed = false;
+  const clinical = (registry.categories || []).find(c => c.id === 'clinicalRecords');
+  if (clinical && Array.isArray(clinical.types)) {
+    if (!clinical.types.some(t => t.id === 'deathDiscussion')) {
+      const deathIdx = clinical.types.findIndex(t => t.id === 'deathSummary');
+      const insertIdx = deathIdx !== -1 ? deathIdx + 1 : clinical.types.length;
+      clinical.types.splice(insertIdx, 0, JSON.parse(JSON.stringify(defaultDeathDisc)));
+      clinical.types.forEach((t, idx) => { t.sortOrder = idx; });
+      changed = true;
+    }
+  }
+
+  if (changed) saveRegistry(registry);
+  db.setSetting(DEATH_DISCUSSION_MIGRATION_KEY, 'done');
+  return changed;
+}
+
+// ──────────────────────────────────────────────
+//  One-time migration: add 疑难病历讨论 (difficultDiscussion) after 出院小结 (discharge)
+// ──────────────────────────────────────────────
+
+const DIFFICULT_DISCUSSION_MIGRATION_KEY = 'migration_difficult_discussion_v1';
+
+function migrateDifficultDiscussionType() {
+  if (db.getSetting(DIFFICULT_DISCUSSION_MIGRATION_KEY) === 'done') return false;
+
+  const registry = getRegistry();
+  if (!registry) return false;
+
+  const defaultClinical = DEFAULT_REGISTRY.categories?.find(c => c.id === 'clinicalRecords');
+  const defaultDifficult = defaultClinical?.types?.find(t => t.id === 'difficultDiscussion');
+  if (!defaultDifficult) return false;
+
+  let changed = false;
+  const clinical = (registry.categories || []).find(c => c.id === 'clinicalRecords');
+  if (clinical && Array.isArray(clinical.types)) {
+    if (!clinical.types.some(t => t.id === 'difficultDiscussion')) {
+      const dischargeIdx = clinical.types.findIndex(t => t.id === 'discharge');
+      const insertIdx = dischargeIdx !== -1 ? dischargeIdx + 1 : clinical.types.length;
+      clinical.types.splice(insertIdx, 0, JSON.parse(JSON.stringify(defaultDifficult)));
+      clinical.types.forEach((t, idx) => { t.sortOrder = idx; });
+      changed = true;
+    }
+  }
+
+  if (changed) saveRegistry(registry);
+  db.setSetting(DIFFICULT_DISCUSSION_MIGRATION_KEY, 'done');
+  return changed;
+}
+
 module.exports = {
   getDefaultRegistry,
   getRegistry,
@@ -212,4 +556,14 @@ module.exports = {
   validateRegistry,
   migrateLegacyTypes,
   migrateDependencyChain,
+  migrateDailyCourseType,
+  migratePostopFirstCourseType,
+  migrateSurgeryDateField,
+  migratePostopDailyCourseType,
+  migrateRemoveSignatures,
+  migrateRoundPrecautionsFields,
+  migrateDiscussionModeratorField,
+  migrateDeathSummaryType,
+  migrateDeathDiscussionType,
+  migrateDifficultDiscussionType,
 };

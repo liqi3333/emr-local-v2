@@ -43,7 +43,7 @@ async function updateModelBadge() {
     const res = await fetch('/api/settings/env');
     const config = await res.json();
     if (config && config.defaultProvider) {
-      const providerLabel = { openai: 'OpenAI', claude: 'Claude', gemini: 'Gemini', deepseek: 'DeepSeek', ollama: 'Ollama' };
+      const providerLabel = { openai: 'OpenAI', claude: 'Claude', gemini: 'Gemini', deepseek: 'DeepSeek', openrouter: 'OpenRouter', ollama: 'Ollama', custom: '自定义 OpenAI 兼容' };
       const providerConfig = config[config.defaultProvider];
       if (providerConfig && providerConfig.model) {
         badge.textContent = `🧠 ${providerLabel[config.defaultProvider] || config.defaultProvider} - ${providerConfig.model}`;

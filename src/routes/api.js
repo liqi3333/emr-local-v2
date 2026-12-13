@@ -116,7 +116,11 @@ function _normalizeEmr(emr) {
   for (const [k, v] of Object.entries(emr)) {
     if (v == null) {
       emr[k] = '';
-    } else if (typeof v !== 'string') {
+    } else if (typeof v === 'string') {
+      if (v.includes('\\')) {
+        emr[k] = v.replace(/\\r\\n|\\n/g, '\n').replace(/\\t/g, '\t');
+      }
+    } else {
       if (Array.isArray(v)) {
         emr[k] = v.map(item => {
           if (typeof item === 'string') return item;
@@ -131,6 +135,138 @@ function _normalizeEmr(emr) {
     }
   }
   return emr;
+}
+
+/**
+ * Build a JSON Schema for record generation (used by Ollama structured output
+ * to constrain keys and types at token-sampling time).
+ */
+function _buildJsonSchema(typeConfig) {
+  const properties = {};
+  const required = [];
+  for (const field of typeConfig?.fields || []) {
+    if (field.enabled === false) continue;
+    if (/(signed|signature)$/i.test(field.key)) continue;
+    properties[field.key] = { type: 'string' };
+    required.push(field.key);
+  }
+  if (required.length === 0) return null;
+  return {
+    type: 'object',
+    properties,
+    required,
+    additionalProperties: false,
+  };
+}
+
+/**
+ * Repair loose JSON emitted by local models (raw newlines/tabs inside strings,
+ * trailing commas). Valid JSON passes through unchanged.
+ */
+function _repairJsonString(raw) {
+  let out = '';
+  let inString = false;
+  let escaped = false;
+  for (const ch of raw) {
+    if (inString) {
+      if (escaped) { escaped = false; out += ch; continue; }
+      if (ch === '\\') { escaped = true; out += ch; continue; }
+      if (ch === '"') { inString = false; out += ch; continue; }
+      if (ch === '\n') { out += '\\n'; continue; }
+      if (ch === '\r') continue;
+      if (ch === '\t') { out += '\\t'; continue; }
+      out += ch;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    out += ch;
+  }
+  return out.replace(/,\s*([}\]])/g, '$1');
+}
+
+function _tryParseLooseJson(raw) {
+  const body = String(raw || '').trim();
+  if (!body) return null;
+  const variants = [body];
+  if (/[\u201c\u201d\u2018\u2019]/.test(body)) {
+    variants.push(body.replace(/[\u201c\u201d]/g, '"').replace(/[\u2018\u2019]/g, "'"));
+  }
+  const repaired = _repairJsonString(body);
+  if (!variants.includes(repaired)) variants.push(repaired);
+  if (/[\u201c\u201d\u2018\u2019]/.test(body)) {
+    variants.push(_repairJsonString(body.replace(/[\u201c\u201d]/g, '"').replace(/[\u2018\u2019]/g, "'")));
+  }
+  for (const candidate of variants) {
+    try {
+      const parsed = JSON.parse(candidate);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+    } catch { /* try next */ }
+  }
+  return null;
+}
+
+/**
+ * Parse generated record JSON from AI response with fallback for markdown
+ * fences, surrounding prose, loose formatting, and Chinese field labels.
+ */
+function _parseGeneratedEmr(content, typeConfig) {
+  const text = String(content || '');
+  const cleaned = text.replace(/```(?:json)?\s*/gi, '').replace(/```\s*$/g, '').trim();
+
+  let parsed = _tryParseLooseJson(cleaned);
+  if (!parsed) {
+    const firstBrace = text.indexOf('{');
+    const lastBrace = text.lastIndexOf('}');
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      parsed = _tryParseLooseJson(text.slice(firstBrace, lastBrace + 1));
+    }
+  }
+  if (!parsed) return null;
+
+  const allowedKeys = new Set();
+  const labelToKey = new Map();
+  const defaults = {};
+  for (const field of typeConfig?.fields || []) {
+    if (field.enabled === false) continue;
+    allowedKeys.add(field.key);
+    defaults[field.key] = '';
+    if (field.label) labelToKey.set(field.label, field.key);
+  }
+
+  // Unwrap single-key wrapper object (e.g. { "fields": { ... } })
+  let source = parsed;
+  const topKeys = Object.keys(source);
+  if (
+    topKeys.length === 1 &&
+    source[topKeys[0]] &&
+    typeof source[topKeys[0]] === 'object' &&
+    !Array.isArray(source[topKeys[0]]) &&
+    !allowedKeys.has(topKeys[0])
+  ) {
+    source = source[topKeys[0]];
+  }
+
+  const mapped = {};
+  for (const [rawKey, rawVal] of Object.entries(source)) {
+    let targetKey = null;
+    const trimmed = String(rawKey || '').trim().replace(/^[`"'\s]+|[`"'\s:：]+$/g, '');
+    if (allowedKeys.size === 0 || allowedKeys.has(rawKey)) {
+      targetKey = rawKey;
+    } else if (allowedKeys.has(trimmed)) {
+      targetKey = trimmed;
+    } else if (labelToKey.has(trimmed)) {
+      targetKey = labelToKey.get(trimmed);
+    } else {
+      const noParen = trimmed.replace(/[（(][^)）]*[)）]/g, '').trim();
+      if (labelToKey.has(noParen)) targetKey = labelToKey.get(noParen);
+    }
+    if (targetKey) {
+      mapped[targetKey] = rawVal;
+    }
+  }
+
+  if (Object.keys(mapped).length === 0) return null;
+  return _normalizeEmr({ ...defaults, ...mapped });
 }
 
 /**
@@ -238,7 +374,7 @@ async function _generateCore(typeConfig, categoryId, reqBody, onToken = null, on
   } else {
     let systemPrompt = promptTemplates.assembleSystemPrompt(typeConfig.templateKey, context, typeConfig);
     if (kb.text) {
-      systemPrompt += `\n\n---\n以下是与"${disease}"相关的专业知识库内容，请在生成时严格参考，确保内容符合临床指南：\n${kb.text}`;
+      systemPrompt += `\n\n---\n以下为"${disease}"诊疗参考知识（仅用于规范鉴别诊断与治疗计划，严禁据此编造患者未提供的病史、体征、辅助检查或伴发诊断）：\n${kb.text}`;
     }
 
     // F2: RAG auto-routing — when enabled and a KB exists, route to a small
@@ -272,13 +408,16 @@ async function _generateCore(typeConfig, categoryId, reqBody, onToken = null, on
       { role: 'user', content: userPrompt },
     ];
 
+    const jsonSchema = _buildJsonSchema(typeConfig);
+    const temperature = typeConfig.temperature ?? (typeConfig.id === 'dailyCourse' ? 0.7 : null);
+
     if (onToken) {
       // 流式：逐 token 回调，便于前端展示进度（本地小模型较慢）
       let acc = '';
       for await (const chunk of ai.streamAI(useProvider, useModel, messages, useApiKey, useBaseUrl, (s) => {
         stats = s;
         if (onStats) onStats(s);
-      }, { signal, jsonMode: true })) {
+      }, { signal, jsonMode: true, jsonSchema, temperature })) {
         acc += chunk;
         onToken(chunk);
       }
@@ -287,27 +426,16 @@ async function _generateCore(typeConfig, categoryId, reqBody, onToken = null, on
       content = await ai.callAI(useProvider, useModel, messages, useApiKey, useBaseUrl, (s) => {
         stats = s;
         if (onStats) onStats(s);
-      }, { signal, jsonMode: true });
+      }, { signal, jsonMode: true, jsonSchema, temperature });
     }
   }
 
-  // Try to parse JSON response
-  try {
-    const cleaned = content.replace(/```(?:json)?\s*/gi, '').replace(/```\s*$/g, '').trim();
-    const emr = JSON.parse(cleaned);
-    // Build defaults from typeConfig fields
-    const defaults = {};
-    if (typeConfig.fields) {
-      for (const field of typeConfig.fields) {
-        if (field.enabled === false) continue;
-        defaults[field.key] = '';
-      }
-    }
-    const merged = { ...defaults, ...emr };
-    return { content, emr: _normalizeEmr(merged), typeId: typeConfig.id, category: categoryId, stats };
-  } catch {
-    return { content, emr: null, parseError: true, typeId: typeConfig.id, category: categoryId, stats };
+  // Parse JSON response (tolerates markdown fences, loose newlines, trailing commas, Chinese labels)
+  const emr = _parseGeneratedEmr(content, typeConfig);
+  if (emr) {
+    return { content, emr, typeId: typeConfig.id, category: categoryId, stats };
   }
+  return { content, emr: null, parseError: true, typeId: typeConfig.id, category: categoryId, stats };
 }
 
 // ──────────────────────────────────────────────
@@ -459,9 +587,11 @@ router.post('/emr/generate/stream', async (req, res) => {
   res.on('close', () => { aborted = true; clientAbort.abort(); });
 
   try {
+    const firstCourseType = findType('firstCourse')?.type || null;
     const stream = ai.streamAI(provider, model, messages, apiKey, baseUrl, null, {
       signal: clientAbort.signal,
       jsonMode: true,
+      jsonSchema: _buildJsonSchema(firstCourseType),
     });
 
     for await (const chunk of stream) {
@@ -529,5 +659,8 @@ router.get('/templates/preop/:disease', (req, res) => _serveTemplate('preop', re
 router.get('/templates/discussion/:disease', (req, res) => _serveTemplate('discussion', req.params.disease, res));
 router.get('/templates/surgery/:disease', (req, res) => _serveTemplate('surgery', req.params.disease, res));
 router.get('/templates/discharge/:disease', (req, res) => _serveTemplate('discharge', req.params.disease, res));
+
+router._buildJsonSchema = _buildJsonSchema;
+router._parseGeneratedEmr = _parseGeneratedEmr;
 
 module.exports = router;

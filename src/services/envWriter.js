@@ -14,7 +14,9 @@ const PROVIDER_PREFIX_MAP = {
   claude: "CLAUDE",
   gemini: "GEMINI",
   deepseek: "DEEPSEEK",
+  openrouter: "OPENROUTER",
   ollama: "OLLAMA",
+  custom: "CUSTOM",
 };
 
 // Default .env template (used if file doesn't exist)

@@ -7,12 +7,18 @@
  */
 const RECORD_DATA_COLUMNS = [
   'chief', 'hpi', 'past', 'exam', 'lab', 'diag', 'workup', 'diff', 'plan',
-  'summary', 'supplementHistory', 'diagnosis', 'analysis', 'treatment', 'signed',
-  'chiefSummary', 'chiefDiagnosis', 'chiefAnalysis', 'chiefTreatment', 'chiefSigned',
+  'summary', 'supplementHistory', 'diagnosis', 'analysis', 'treatment', 'attendingPrecautions', 'signed',
+  'chiefSummary', 'chiefDiagnosis', 'chiefAnalysis', 'chiefTreatment', 'chiefPrecautions', 'chiefSigned',
+  'dailyRecord',
   'preopDiagnosis', 'preopIndication', 'preopPlan', 'preopPreparation', 'preopRisk', 'preopSigned',
-  'discussionParticipants', 'discussionCaseSummary', 'discussionDiagnosis', 'discussionContent', 'discussionConclusion', 'discussionSigned',
-  'surgeryName', 'surgerySurgeon', 'surgeryAssistant', 'surgeryAnesthesia', 'surgeryProcess', 'surgeryFindings', 'surgerySigned',
+  'discussionModerator', 'discussionParticipants', 'discussionCaseSummary', 'discussionDiagnosis', 'discussionContent', 'discussionConclusion', 'discussionSigned',
+  'surgeryDate', 'surgeryName', 'surgerySurgeon', 'surgeryAssistant', 'surgeryAnesthesia', 'surgeryProcess', 'surgeryFindings', 'surgerySigned',
+  'postopSurgeryDate', 'postopSurgeryName', 'postopSteps', 'postopManagement', 'postopPrecautions',
+  'postopDailyRecord',
   'dischargeAdmissionDate', 'dischargeDate', 'dischargeDiagnosis', 'dischargeTreatment', 'dischargeOutcome', 'dischargeAdvice', 'dischargeSigned',
+  'difficultModerator', 'difficultParticipants', 'difficultSummary', 'difficultContent', 'difficultConclusion',
+  'deathAdmissionDate', 'deathTime', 'deathAdmissionStatus', 'deathTreatmentCourse', 'deathCause', 'deathDiagnosis',
+  'deathDiscussionModerator', 'deathDiscussionParticipants', 'deathDiscussionSummary', 'deathDiscussionContent', 'deathDiscussionConclusion',
   // Consent forms
   'surgeryIndication', 'surgeryRisks', 'alternatives', 'patientSignature', 'consentDate',
   'bloodType', 'transfusionReason', 'bloodProducts', 'transfusionRisks',

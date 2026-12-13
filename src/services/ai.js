@@ -37,10 +37,20 @@ const DEFAULTS = {
     model: process.env.DEEPSEEK_MODEL || "deepseek-v4-flash",
     apiKey: process.env.DEEPSEEK_API_KEY || "",
   },
+  openrouter: {
+    baseUrl: process.env.OPENROUTER_BASE_URL || "https://openrouter.ai/api/v1",
+    model: process.env.OPENROUTER_MODEL || "",
+    apiKey: process.env.OPENROUTER_API_KEY || "",
+  },
   ollama: {
     baseUrl: process.env.OLLAMA_BASE_URL || "http://localhost:11434/v1",
     model: process.env.OLLAMA_MODEL || "qwen3:1.7b",
     apiKey: process.env.OLLAMA_API_KEY || "",
+  },
+  custom: {
+    baseUrl: process.env.CUSTOM_BASE_URL || "",
+    model: process.env.CUSTOM_MODEL || "",
+    apiKey: process.env.CUSTOM_API_KEY || "",
   },
 };
 
@@ -59,15 +69,15 @@ function resolveProvider(provider) {
     "openai"
   ).toLowerCase();
   if (p === "anthropic") return "claude";
-  if (p === "deepseek" || p === "ollama") return p;
-  if (!["openai", "claude", "gemini", "deepseek", "ollama"].includes(p)) return "openai";
+  if (p === "deepseek" || p === "ollama" || p === "openrouter" || p === "custom") return p;
+  if (!["openai", "claude", "gemini", "deepseek", "openrouter", "ollama", "custom"].includes(p)) return "openai";
   return p;
 }
 
 /**
  * Sampling temperature. Local models follow structured instructions (and emit
  * valid JSON) far more reliably at a low temperature, so Ollama defaults to
- * 0.3. Cloud providers keep their own default unless AI_TEMPERATURE is set.
+ * 0.2. Cloud providers keep their own default unless AI_TEMPERATURE is set.
  */
 function resolveTemperature(provider, override) {
   const raw = override != null ? override : process.env.AI_TEMPERATURE;
@@ -78,7 +88,7 @@ function resolveTemperature(provider, override) {
     const value = Number(raw);
     if (Number.isFinite(value) && value >= 0 && value <= 2) return value;
   }
-  return provider === "ollama" ? 0.3 : null;
+  return provider === "ollama" ? 0.2 : null;
 }
 
 /**
@@ -93,6 +103,7 @@ function buildRequest({
   stream = false,
   temperature = null,
   jsonMode = false,
+  jsonSchema = null,
 }) {
   const provider = resolveProvider(rawProvider);
   const config = DEFAULTS[provider];
@@ -140,16 +151,29 @@ function buildRequest({
       const numCtx = Number(process.env.OLLAMA_NUM_CTX);
       if (Number.isFinite(numCtx) && numCtx > 0) body.options.num_ctx = numCtx;
       if (Object.keys(body.options).length === 0) delete body.options;
-      // Grammar-constrained JSON: guarantees a parseable object even from a
-      // tiny model. Only used by the record-generation path (the prompt always
-      // asks for JSON there), never by the general chat.
-      if (jsonMode) body.format = "json";
+      // Keep the local model warm in memory across requests so consecutive
+      // generations avoid cold model reload latency.
+      const rawKeepAlive = process.env.OLLAMA_KEEP_ALIVE;
+      if (rawKeepAlive == null || rawKeepAlive === "") {
+        body.keep_alive = "15m";
+      } else if (!/^(default|off|none|false)$/i.test(rawKeepAlive.trim())) {
+        body.keep_alive = rawKeepAlive.trim();
+      }
+      // Grammar-constrained JSON (or JSON Schema when provided): guarantees a
+      // parseable object with the expected fields even from a tiny model.
+      // Only used by the record-generation path, never by the general chat.
+      if (jsonMode) {
+        const useSchema = jsonSchema && process.env.OLLAMA_JSON_SCHEMA !== "false";
+        body.format = useSchema ? jsonSchema : "json";
+      }
       break;
     }
 
-    // ──── OpenAI / DeepSeek ────
+    // ──── OpenAI / DeepSeek / OpenRouter / Custom OpenAI-compatible ────
     case "openai":
-    case "deepseek": {
+    case "deepseek":
+    case "openrouter":
+    case "custom": {
       url = `${resolvedBase.replace(/\/+$/, "")}/chat/completions`;
       headers = {
         "Content-Type": "application/json",
@@ -197,6 +221,7 @@ function buildRequest({
         stream,
       };
       if (system) body.system = system;
+      if (temp != null) body.temperature = Math.min(1, temp);
       break;
     }
 
@@ -228,7 +253,7 @@ function buildRequest({
         contents,
         generationConfig: {
           maxOutputTokens: 4096,
-          temperature: 0.7,
+          temperature: temp != null ? temp : 0.7,
         },
       };
       if (systemInstruction) {
@@ -251,6 +276,8 @@ function extractResponseText(provider, data) {
   switch (provider) {
     case "openai":
     case "deepseek":
+    case "openrouter":
+    case "custom":
       return data.choices?.[0]?.message?.content || "";
     case "ollama":
       return data.message?.content || "";
@@ -274,7 +301,9 @@ function extractStreamChunk(provider, parsed) {
 
   switch (provider) {
     case "openai":
-    case "deepseek": {
+    case "deepseek":
+    case "openrouter":
+    case "custom": {
       const choice = parsed.choices?.[0];
       if (!choice) return null;
       // Finish reason indicates end
@@ -518,6 +547,7 @@ async function callAI(provider, model, messages, apiKey, baseUrl, onStats = null
     stream: false,
     temperature: options.temperature ?? null,
     jsonMode: options.jsonMode === true,
+    jsonSchema: options.jsonSchema || null,
   });
 
   // Local models on CPU can take several minutes; cloud APIs are much faster.
@@ -599,6 +629,7 @@ async function* streamAI(provider, model, messages, apiKey, baseUrl, onStats = n
     stream: true,
     temperature: options.temperature ?? null,
     jsonMode: options.jsonMode === true,
+    jsonSchema: options.jsonSchema || null,
   });
 
   // Covers both the initial prefill (no bytes yet) and long pauses.
@@ -646,4 +677,4 @@ async function* streamAI(provider, model, messages, apiKey, baseUrl, onStats = n
   }
 }
 
-module.exports = { callAI, streamAI, resolveProvider, hasApiKey };
+module.exports = { callAI, streamAI, resolveProvider, hasApiKey, buildRequest };

@@ -65,6 +65,13 @@ const PROVIDERS = [
     ],
   },
   {
+    id: 'openrouter',
+    label: 'OpenRouter',
+    defaultBaseUrl: 'https://openrouter.ai/api/v1',
+    defaultModel: '',
+    models: [],
+  },
+  {
     id: 'ollama',
     label: 'Ollama (本地)',
     defaultBaseUrl: 'http://localhost:11434/v1',
@@ -142,10 +149,10 @@ async function saveConfigToBackend(config) {
       body: JSON.stringify(config),
     });
     const data = await res.json();
-    return data.success;
+    return { success: !!data.success, error: data.error || '' };
   } catch (err) {
     console.warn('[SettingsPanel] Failed to save config to backend:', err);
-    return false;
+    return { success: false, error: err.message };
   }
 }
 
@@ -713,9 +720,9 @@ export class SettingsPanel {
     const savePayload = { provider, baseUrl, model: modelName };
     if (apiKey) savePayload.apiKey = apiKey;
 
-    const success = await saveConfigToBackend(savePayload);
+    const saveRes = await saveConfigToBackend(savePayload);
 
-    if (success) {
+    if (saveRes.success) {
       // 双写：同时写入 localStorage（供 api.js 使用）
       const model = {
         id: 'current',
@@ -733,7 +740,7 @@ export class SettingsPanel {
       alert('配置已保存到 .env 文件！请重启服务器使配置生效。');
       await updateModelUI();
     } else {
-      alert('保存失败，请重试。');
+      alert(`保存失败：${saveRes.error || '请重试。'}`);
     }
 
     // 隐藏表单

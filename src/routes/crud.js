@@ -168,7 +168,8 @@ router.post('/records', (req, res) => {
     const authoritativeCategory = regResult ? regResult.category.id : (category || 'clinicalRecords');
     const typeConfig = regResult ? regResult.type : undefined;
 
-    // A1: dynamically build the record from RECORD_DATA_COLUMNS.
+    // A1: dynamically build the record from RECORD_DATA_COLUMNS, plus any
+    // custom fields defined on typeConfig (e.g. fields added via RecordTypeManager).
     const record = {
       id,
       patientId,
@@ -180,6 +181,14 @@ router.post('/records', (req, res) => {
         return acc;
       }, {}),
     };
+    if (typeConfig && Array.isArray(typeConfig.fields)) {
+      for (const field of typeConfig.fields) {
+        if (field.enabled === false) continue;
+        if (record[field.key] === undefined) {
+          record[field.key] = req.body[field.key] || '';
+        }
+      }
+    }
 
     const recordId = db.saveRecord(record, typeConfig);
 

@@ -359,14 +359,35 @@ function buildContextString(label, data) {
   return `\n${label}：\n${JSON.stringify(clean)}`;
 }
 
+/**
+ * Format patientInfo as concise, human-readable Chinese instead of raw JSON
+ * containing internal UUIDs/timestamps, so local models clearly notice gender/age.
+ */
+function buildPatientContextString(patientInfo) {
+  if (!patientInfo || typeof patientInfo !== 'object') return '';
+  const parts = [];
+  if (patientInfo.name) parts.push(`姓名：${patientInfo.name}`);
+  if (patientInfo.gender) parts.push(`性别：${patientInfo.gender}`);
+  if (patientInfo.age) parts.push(`年龄：${patientInfo.age}岁`);
+  if (patientInfo.bedNo) parts.push(`床号：${patientInfo.bedNo}`);
+  if (parts.length === 0) return '';
+  return `\n患者基本信息：${parts.join('，')}`;
+}
+
 const CONTEXT_LABELS = {
   emrData: '首次病程录内容',
   attendingData: '主治医师查房记录',
   chiefData: '主任医师查房记录',
+  dailyCourseData: '日常病程录内容',
   preopData: '术前小结内容',
   discussionData: '术前讨论记录',
   surgeryData: '手术记录内容',
+  postopFirstCourseData: '术后首次病程录内容',
+  postopDailyCourseData: '术后日常病程录内容',
   dischargeData: '出院小结内容',
+  deathSummaryData: '死亡小结内容',
+  deathDiscussionData: '死亡讨论内容',
+  difficultDiscussionData: '疑难病历讨论内容',
   surgeryConsentData: '手术同意书内容',
   bloodTransfusionConsentData: '输血同意书内容',
   anesthesiaConsentData: '麻醉同意书内容',
@@ -383,7 +404,7 @@ function replacePlaceholders(text, context) {
   // Static placeholders
   const replacements = {
     '{{disease}}': disease,
-    '{{patientContext}}': buildContextString('患者基本信息', patientInfo),
+    '{{patientContext}}': buildPatientContextString(patientInfo),
   };
 
   // Dynamic: generate {{storeKey DataContext}} for all context data in request
@@ -445,7 +466,7 @@ function buildFromRegistryFields(registryTypeConfig, context) {
   const disease = context.disease || '';
   const patientInfo = context.patientInfo || {};
 
-  const rolePrompt = `你是一位经验丰富的普外科主治医师。请根据疾病"${disease}"生成一份结构化${registryTypeConfig.label}。${buildContextString('患者基本信息', patientInfo)}`;
+  const rolePrompt = `你是一位经验丰富的普外科主治医师。请根据疾病"${disease}"生成一份结构化${registryTypeConfig.label}。${buildPatientContextString(patientInfo)}`;
 
   const outputFormat = '以严格的 JSON 格式返回（不要包含 markdown 代码块标记），包含以下字段：';
 
@@ -552,7 +573,7 @@ function assembleRolePrompt(type, context) {
   if (!regConfig) return '';
   const disease = context.disease || '';
   const patientInfo = context.patientInfo || {};
-  return `你是一位经验丰富的普外科主治医师。请根据疾病"${disease}"生成一份结构化${regConfig.label}。${buildContextString('患者基本信息', patientInfo)}`.trim();
+  return `你是一位经验丰富的普外科主治医师。请根据疾病"${disease}"生成一份结构化${regConfig.label}。${buildPatientContextString(patientInfo)}`.trim();
 }
 
 // ──────────────────────────────────────────────

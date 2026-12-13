@@ -193,3 +193,65 @@ promptTemplates.js（3 层组装逻辑）
 3. **Few-shot 注入**：从高质量历史记录中检索相似病例作为示例
 4. **A/B 测试**：同一疾病随机选择不同 prompt 版本，对比效果
 5. **模板分类**：按 `疾病 × 病历类型 × 版本` 组织模板
+
+---
+
+## 七、2026 年 9 月更新：GitHub 相关项目搜索结果
+
+> 查询时间：2026-09-15。Stars 已通过 GitHub API 核实。
+
+### 1. AI Scribe / 病历生成（最直接相关）
+
+| 项目 | Stars | 协议 | 说明 |
+|------|-------|------|------|
+| [OpenScribe](https://github.com/sammargolis/OpenScribe) | 212 | MIT | 最流行的开源 AI Scribe。本地 Whisper 转写 + Claude 生成结构化病历。支持桌面端（Electron）和 OpenEMR 集成（Send to OpenClaw）。SAM 一键启动。 |
+| [prompt-manage](https://github.com/zhuchenyu2008/prompt-manage) | 190 | - | **Flask + SQLite 提示词管理器**。支持版本、标签、分类。与本项目架构最接近的 prompt 管理参考。 |
+| [AI-Medical-Scribe](https://github.com/hutchpd/AI-Medical-Scribe) | 16 | - | 纯浏览器 + Chrome 内置 AI（Gemini Nano），本地优先，FHIR R4 导出，置信度标注。 |
+| [MediNote](https://github.com/EPFL-IC-Make-Team/medinote) | 16 | - | EPFL 出品，微调 Meditron（Llama-2 医疗版）生成临床病历。基于 PMC-Patients + NoteChat 数据集。 |
+| [clinical_notes_generator](https://github.com/iamwrick/clinical_notes_generator) | 5 | MIT | Whisper 转写 → Anthropic Sonnet 生成 SOAP/BIRP 病历。 |
+| [Fine_Tuning_LLM_Clinical_Notes](https://github.com/yohanmarkose/Fine_Tuning_LLM_Clinical_Notes_Generation) | - | - | Llama 3.1 8B QLoRA 微调，医患对话→结构化病历。ACI-Bench 数据集。 |
+
+### 2. 医疗 LLM 框架
+
+| 项目 | Stars | 说明 |
+|------|-------|------|
+| [MedicalGPT](https://github.com/shibing624/MedicalGPT) | 5,828 | 中文医疗大模型训练全流程（预训练→微调→RLHF）。 |
+| [OpenMed](https://github.com/OpenMedLab/OpenMed) | 5,358 | 医疗 LLM 工具集。 |
+| [DISC-MedLLM](https://github.com/FudanDISC/DISC-MedLLM) | 566 | 复旦大学医疗对话模型。 |
+| [Asclepius](https://github.com/forannu/Asclepius) | 121 | 医疗指令微调。 |
+| [PromptEHR](https://github.com/AI4HealthUW/PromptEHR) | 31 | Prompt 驱动的 EHR 合成数据生成。 |
+
+### 3. 开源 EMR 系统（带 AI 能力）
+
+| 项目 | Stars | 说明 |
+|------|-------|------|
+| [OpenEMR](https://github.com/openemr/openemr) | 5,200 | 最流行开源 EMR，FHIR API，CCDA 文档生成。 |
+| [OpenMRS](https://github.com/openmrs/openmrs-core) | - | 新增 AI 模块：`chartsearchai`（AI 图表搜索）、`querystore`（CQRS + AI 查询投影）。 |
+| [Open-O](https://github.com/open-osp/Open-O) | 11 | **有 `prompts/` 目录**——EMR 系统内置提示词管理的实际案例。GPL-2.0，30,000+ commits。 |
+| [OwnChart](https://github.com/nickpdawson/OwnChart) | 26 | 自托管 AI 健康记录平台。FHIR 吸收 + 引用式 AI 回答 + BYO API Key + 证据溯源。 |
+| [Fasten](https://github.com/fastenhealth/fasten-onprem) | 2,800 | 自托管个人/家庭健康记录，FHIR 聚合。 |
+
+### 4. Prompt 管理工具（开源）
+
+| 项目 | Stars | 说明 |
+|------|-------|------|
+| [Langfuse](https://github.com/langfuse/langfuse) | 34,924 | 最流行开源 LLM 观测平台：prompt 版本管理 + 评测 + 调用追踪。 |
+| [prompt-manage](https://github.com/zhuchenyu2008/prompt-manage) | 190 | 轻量本地 prompt 管理器（Flask+SQLite），支持版本、标签、分类。**与本项目架构最接近**。 |
+
+### 5. 研究论文与数据集
+
+| 资源 | 说明 |
+|------|------|
+| [SOAP Note 评测论文](https://arxiv.org/abs/2605.24902) (2026) | **关键发现：推理模式（reasoning）反而降低 SOAP 病历质量**。GPT-5.4 非推理模式最佳，DeepSeek-V4-Flash 在推理模式中最佳。验证了用非推理模型做结构化生成的思路。 |
+| [MEDIQA-Chat 2023](https://aclanthology.org/2023.clinicalnlp-1.36/) | 医患对话→病历生成基准。GPT-4 few-shot 接近人类水平。 |
+| [factehr](https://github.com/som-shahlab/factehr) | 43★，LLM 生成病历的事实验证框架。 |
+| [MTS-Dialog](https://github.com/abachaa/MTS-Dialog) | 134★，1.7k 医患对话 + 病历配对数据集。 |
+| [Longitudinal Clinical Notes Pipeline](https://arxiv.org/pdf/2606.26879) (2026) | 合成长程临床病历的模块化管线：结构化患者生成→病程模拟→LLM 病历生成→验证增强。代码开源。 |
+
+### 6. 对本项目的重点参考价值
+
+1. **prompt-manage（190★）**——最值得细看。Flask+SQLite 存 prompt，支持版本和标签，与 `/prompts` 编辑器架构几乎一样。
+2. **Open-O 的 `prompts/` 目录**——成熟 EMR 系统内置提示词管理的实际案例。
+3. **SOAP 评测论文**——推理模式反而降低病历质量，验证了非推理模型做结构化生成的正确性。
+4. **OpenMRS AI 模块**——成熟 EMR 加 AI 能力的参考路径（chartsearchai、querystore）。
+5. **Langfuse（34.9k★）**——如果要做 prompt 效果追踪 + 评测，这是最成熟的开源方案。

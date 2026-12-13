@@ -11,10 +11,16 @@ class Store {
       emrData: null,          // { chief, hpi, past, exam, lab, diag, diff, plan } or null
       attendingData: null,    // { summary, diagnosis, analysis, treatment, signed } or null
       chiefData: null,        // { chiefSummary, chiefDiagnosis, chiefAnalysis, chiefTreatment, chiefSigned } or null
+      dailyCourseData: null,  // { dailyRecord } or null
       preopData: null,        // { preopDiagnosis, preopIndication, preopPlan, preopPreparation, preopRisk, preopSigned } or null
       discussionData: null,   // { discussionParticipants, discussionCaseSummary, discussionDiagnosis, discussionContent, discussionConclusion, discussionSigned } or null
       surgeryData: null,      // { surgeryName, surgerySurgeon, surgeryAssistant, surgeryAnesthesia, surgeryProcess, surgeryFindings, surgerySigned } or null
+      postopFirstCourseData: null, // { postopSurgeryDate, postopSurgeryName, postopSteps, postopManagement, postopPrecautions } or null
+      postopDailyCourseData: null, // { postopDailyRecord } or null
       dischargeData: null,    // { dischargeAdmissionDate, dischargeDate, dischargeDiagnosis, dischargeTreatment, dischargeOutcome, dischargeAdvice, dischargeSigned } or null
+      deathSummaryData: null, // { deathAdmissionDate, deathTime, deathAdmissionStatus, deathTreatmentCourse, deathCause, deathDiagnosis } or null
+      deathDiscussionData: null, // { deathDiscussionModerator, deathDiscussionParticipants, deathDiscussionSummary, deathDiscussionContent, deathDiscussionConclusion } or null
+      difficultDiscussionData: null, // { difficultModerator, difficultParticipants, difficultSummary, difficultContent, difficultConclusion } or null
       chatMessages: [],       // [{ role, content, timestamp }]
       loading: false,         // boolean
       loadingLabel: '',       // e.g. "生成病历中..."
@@ -88,8 +94,8 @@ class Store {
     // Fallback: if registry not loaded yet, clear known legacy slots
     if (Object.keys(dataSlots).length === 0) {
       [
-        'emrData', 'attendingData', 'chiefData', 'preopData',
-        'discussionData', 'surgeryData', 'dischargeData',
+        'emrData', 'attendingData', 'chiefData', 'dailyCourseData', 'preopData',
+        'discussionData', 'surgeryData', 'postopFirstCourseData', 'postopDailyCourseData', 'dischargeData', 'difficultDiscussionData', 'deathSummaryData', 'deathDiscussionData',
         'surgeryConsentData', 'bloodTransfusionConsentData', 'anesthesiaConsentData',
         'nursingAssessmentData', 'nursingPlanData', 'nursingRecordSheetData',
       ].forEach(k => { dataSlots[k] = null; });
@@ -133,8 +139,8 @@ class Store {
     }
     if (Object.keys(slots).length === 0) {
       [
-        'emrData', 'attendingData', 'chiefData', 'preopData',
-        'discussionData', 'surgeryData', 'dischargeData',
+        'emrData', 'attendingData', 'chiefData', 'dailyCourseData', 'preopData',
+        'discussionData', 'surgeryData', 'postopFirstCourseData', 'postopDailyCourseData', 'dischargeData', 'difficultDiscussionData', 'deathSummaryData', 'deathDiscussionData',
         'surgeryConsentData', 'bloodTransfusionConsentData', 'anesthesiaConsentData',
         'nursingAssessmentData', 'nursingPlanData', 'nursingRecordSheetData',
       ].forEach(k => { slots[k] = null; });
