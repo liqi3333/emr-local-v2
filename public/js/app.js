@@ -114,7 +114,7 @@ function updateChatCount() {
   const el = document.getElementById('chatCount');
   if (el) {
     const count = store.state.chatMessages.length;
-    el.textContent = `${count} 条消息`;
+    el.textContent = `${count} 条`;
   }
 }
 
@@ -155,17 +155,96 @@ function setupSidebarToggle() {
   });
 }
 
+// ─── Right Chat Sidebar Toggle ───
+function setupChatSidebarToggle() {
+  const headerBtn = document.getElementById('toggleChatSidebar');
+  const collapseBtn = document.getElementById('btnCollapseChat');
+  const chatPane = document.getElementById('chatPane');
+  const divider = document.getElementById('paneDivider');
+  if (!chatPane) return;
+
+  const update = () => {
+    const collapsed = !!store.state.chatCollapsed;
+    chatPane.classList.toggle('collapsed', collapsed);
+    if (divider) divider.hidden = collapsed;
+    if (headerBtn) {
+      headerBtn.classList.toggle('active', !collapsed);
+      headerBtn.title = collapsed ? '展开 AI 对话' : '收起 AI 对话';
+    }
+  };
+
+  update();
+  store.subscribe('chatCollapsed', update);
+
+  const toggle = () => store.setState({ chatCollapsed: !store.state.chatCollapsed });
+  headerBtn?.addEventListener('click', toggle);
+  collapseBtn?.addEventListener('click', toggle);
+}
+
+function setupSettingsDropdown() {
+  const dd = document.getElementById('settingsDropdown');
+  const btn = document.getElementById('btnSettingsMenu');
+  if (!dd || !btn) return;
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    dd.classList.toggle('open');
+  });
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.dropdown')) {
+      document.querySelectorAll('.dropdown.open').forEach(el => el.classList.remove('open'));
+    }
+  });
+}
+
+function updateDiseasePill() {
+  const pill = document.getElementById('activeDiseasePill');
+  if (!pill) return;
+  const disease = store.state.currentDisease;
+  if (disease) {
+    pill.textContent = disease;
+    pill.hidden = false;
+  } else {
+    pill.textContent = '';
+    pill.hidden = true;
+  }
+}
+
+function updatePrintHeader() {
+  const el = document.getElementById('printHeader');
+  if (!el) return;
+  const p = store.state.currentPatient || {};
+  const disease = store.state.currentDisease || '';
+  const activeType = store.state.activeType;
+  const typeCfg = store.getTypeConfig(activeType);
+  const dt = store.getRecordDateTime(activeType);
+  const metaParts = [
+    p.name ? `姓名：${p.name}` : '',
+    p.gender ? `性别：${p.gender}` : '',
+    p.age ? `年龄：${p.age}岁` : '',
+    p.bedNo ? `床号：${p.bedNo}` : '',
+    p.inpatientNo ? `住院号：${p.inpatientNo}` : '',
+    disease ? `诊断/病种：${disease}` : '',
+    dt ? `记录时间：${dt}` : '',
+  ].filter(Boolean);
+  el.innerHTML = `
+    <h2>${typeCfg?.label || '电子病历'}</h2>
+    <div class="print-meta">${metaParts.join('　|　')}</div>
+  `;
+}
+
 // ─── Export / Print ───
 function setupExport() {
-  const btn = document.getElementById('btnExport');
-  btn?.addEventListener('click', () => {
+  window.printEmrWithHeader = () => {
     const hasData = store.state.emrData || store.getActiveTypeData();
     if (hasData) {
+      updatePrintHeader();
       window.print();
     } else {
       store.toast('info', '请先生成病历');
     }
-  });
+  };
+  const btn = document.getElementById('btnExport');
+  btn?.addEventListener('click', window.printEmrWithHeader);
 }
 
 
@@ -223,7 +302,7 @@ function renderCategoryTabs() {
     .filter(cat => cat.enabled !== false)
     .map(cat => {
       const isActive = cat.id === activeCategory;
-      return `<button class="cat-tab ${isActive ? 'active' : ''}" data-category="${cat.id}">${cat.icon || ''} ${cat.label}</button>`;
+      return `<button class="cat-tab ${isActive ? 'active' : ''}" data-category="${cat.id}">${cat.label}</button>`;
     }).join('');
 
   // Bind category tab clicks
@@ -267,7 +346,10 @@ function renderTypeTabs() {
     .filter(t => t.enabled !== false)
     .map(t => {
       const isActive = t.id === activeType;
-      return `<button class="type-tab ${isActive ? 'active' : ''}" data-type="${t.id}">${t.label}</button>`;
+      const data = t.storeKey ? store.state[t.storeKey] : null;
+      const hasContent = !!(data && Object.entries(data).some(([k, v]) => !k.startsWith('_') && v && String(v).trim()));
+      const dot = hasContent ? '<span class="filled-dot" title="已有内容"></span>' : '';
+      return `<button class="type-tab ${isActive ? 'active' : ''}" data-type="${t.id}">${dot}<span>${t.label}</span></button>`;
     }).join('');
 
   // Bind type tab clicks
@@ -280,19 +362,18 @@ function renderTypeTabs() {
   });
 }
 
-// ─── Pane Divider (draggable resize) ───
+// ─── Pane Divider (draggable horizontal resize for right chat sidebar) ───
 function setupPaneDivider() {
   const divider = document.getElementById('paneDivider');
   const chatPane = document.getElementById('chatPane');
-  const emrPane = document.getElementById('emrPane');
   const container = document.getElementById('contentSplit');
-  if (!divider || !chatPane || !emrPane || !container) return;
+  if (!divider || !chatPane || !container) return;
 
   let isDragging = false;
 
   divider.addEventListener('mousedown', (e) => {
     isDragging = true;
-    document.body.style.cursor = 'row-resize';
+    document.body.style.cursor = 'col-resize';
     document.body.style.userSelect = 'none';
     e.preventDefault();
   });
@@ -300,10 +381,10 @@ function setupPaneDivider() {
   document.addEventListener('mousemove', (e) => {
     if (!isDragging) return;
     const rect = container.getBoundingClientRect();
-    const y = e.clientY - rect.top;
-    const pct = Math.max(20, Math.min(80, (y / rect.height) * 100));
-    chatPane.style.flex = `0 0 ${pct}%`;
-    emrPane.style.flex = `0 0 ${100 - pct}%`;
+    const rawWidth = rect.right - e.clientX;
+    const maxW = Math.min(720, Math.floor(rect.width * 0.65));
+    const width = Math.max(280, Math.min(maxW, rawWidth));
+    chatPane.style.width = `${width}px`;
   });
 
   document.addEventListener('mouseup', () => {
@@ -327,6 +408,8 @@ async function init() {
     // Setup basic UI
     setupKeyboardShortcuts();
     setupSidebarToggle();
+    setupChatSidebarToggle();
+    setupSettingsDropdown();
     setupExport();
     setupPromptsButton();
     setupRecordTypesButton();
@@ -341,9 +424,11 @@ async function init() {
 
     // Subscribe global renderers
     store.subscribe('toastMessage', renderToast);
-    store.subscribe('loading', renderLoading);
+    store.subscribe('loading', (val) => { renderLoading(); if (!val) renderTypeTabs(); });
     store.subscribe('loadingLabel', renderLoading);
     store.subscribe('chatMessages', updateChatCount);
+    store.subscribe('currentDisease', () => { updateDiseasePill(); renderTypeTabs(); });
+    updateDiseasePill();
 
     // Render category/type tabs from registry
     renderCategoryTabs();

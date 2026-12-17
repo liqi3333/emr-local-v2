@@ -141,12 +141,13 @@ function _normalizeEmr(emr) {
  * Build a JSON Schema for record generation (used by Ollama structured output
  * to constrain keys and types at token-sampling time).
  */
-function _buildJsonSchema(typeConfig) {
+function _buildJsonSchema(typeConfig, fieldKey = null) {
   const properties = {};
   const required = [];
   for (const field of typeConfig?.fields || []) {
     if (field.enabled === false) continue;
     if (/(signed|signature)$/i.test(field.key)) continue;
+    if (fieldKey && field.key !== fieldKey) continue;
     properties[field.key] = { type: 'string' };
     required.push(field.key);
   }
@@ -209,7 +210,7 @@ function _tryParseLooseJson(raw) {
  * Parse generated record JSON from AI response with fallback for markdown
  * fences, surrounding prose, loose formatting, and Chinese field labels.
  */
-function _parseGeneratedEmr(content, typeConfig) {
+function _parseGeneratedEmr(content, typeConfig, fieldKey = null) {
   const text = String(content || '');
   const cleaned = text.replace(/```(?:json)?\s*/gi, '').replace(/```\s*$/g, '').trim();
 
@@ -265,6 +266,18 @@ function _parseGeneratedEmr(content, typeConfig) {
     }
   }
 
+  if (fieldKey) {
+    if (Object.prototype.hasOwnProperty.call(mapped, fieldKey)) {
+      return _normalizeEmr({ [fieldKey]: mapped[fieldKey] });
+    }
+    // Single-field fallback: if the model returned a 1-key object under another label
+    const vals = Object.values(source);
+    if (vals.length === 1 && vals[0] != null) {
+      return _normalizeEmr({ [fieldKey]: vals[0] });
+    }
+    return null;
+  }
+
   if (Object.keys(mapped).length === 0) return null;
   return _normalizeEmr({ ...defaults, ...mapped });
 }
@@ -316,6 +329,9 @@ async function _generateCore(typeConfig, categoryId, reqBody, onToken = null, on
     model,
     apiKey,
     baseUrl,
+    fieldKey = null,
+    currentData = null,
+    recordDateTime = '',
     ...restData
   } = reqBody;
 
@@ -325,23 +341,35 @@ async function _generateCore(typeConfig, categoryId, reqBody, onToken = null, on
     throw err;
   }
 
-  // Build context from contextDependencies
+  if (fieldKey) {
+    const targetField = (typeConfig.fields || []).find(
+      f => f.key === fieldKey && f.enabled !== false
+    );
+    if (!targetField) {
+      const err = new Error(`Field '${fieldKey}' not found in '${typeConfig.id}'`);
+      err.status = 400;
+      throw err;
+    }
+  }
+
+  // Build context from any cross-tab storeKey data sent in reqBody (checked
+  // reference fields), plus any explicit contextDependencies if configured.
   const context = { disease, patientInfo };
   const registry = getRegistry();
-  if (typeConfig.contextDependencies && registry) {
-    for (const depId of typeConfig.contextDependencies) {
-      for (const cat of registry.categories) {
-        const depType = cat.types.find(t => t.id === depId);
-        if (depType) {
-          let depData = restData[depType.storeKey];
-          const isEmpty = !depData
-            || typeof depData !== 'object'
-            || Object.keys(depData).length === 0;
-          if (isEmpty && patientInfo && patientInfo.id) {
-            depData = _latestDependencyData(patientInfo.id, depType, disease);
-          }
-          context[depType.storeKey] = depData || {};
-          break;
+  const depSet = new Set(typeConfig.contextDependencies || []);
+  if (registry) {
+    for (const cat of registry.categories || []) {
+      for (const t of cat.types || []) {
+        if (!t.storeKey || t.id === typeConfig.id) continue;
+        let depData = restData[t.storeKey];
+        const isEmpty = !depData
+          || typeof depData !== 'object'
+          || Object.keys(depData).length === 0;
+        if (isEmpty && depSet.has(t.id) && patientInfo && patientInfo.id) {
+          depData = _latestDependencyData(patientInfo.id, t, disease);
+        }
+        if (depData && typeof depData === 'object' && Object.keys(depData).length > 0) {
+          context[t.storeKey] = depData;
         }
       }
     }
@@ -349,13 +377,15 @@ async function _generateCore(typeConfig, categoryId, reqBody, onToken = null, on
 
   // Knowledge-base injection mode: off | first-only | always
   // - off: never inject (best for slow local models)
-  // - first-only: only types without contextDependencies (e.g. 首次病程录)
-  // - always: old behaviour (inject for every type)
+  // - first-only: only firstCourse (首次病程录)
+  // - always: inject for every type
   const knowledgeMode = (process.env.KNOWLEDGE_MODE || 'first-only').toLowerCase();
+  const skipKbForField = fieldKey && ['chief', 'past'].includes(fieldKey);
   const shouldInjectKnowledge =
-    knowledgeMode === 'always' ||
-    (knowledgeMode === 'first-only' &&
-      (!typeConfig.contextDependencies || typeConfig.contextDependencies.length === 0));
+    !skipKbForField && (
+      knowledgeMode === 'always' ||
+      (knowledgeMode === 'first-only' && typeConfig.id === 'firstCourse')
+    );
   const kb = shouldInjectKnowledge
     ? knowledge.getKnowledgeForType(disease, typeConfig.knowledgeFiles)
     : { text: '', files: [], truncated: false };
@@ -367,12 +397,36 @@ async function _generateCore(typeConfig, categoryId, reqBody, onToken = null, on
   let stats = null;
   if (isMockMode) {
     content = mockGenerate(typeConfig, disease, context);
+    if (fieldKey) {
+      try {
+        const parsedMock = JSON.parse(content);
+        content = JSON.stringify({ [fieldKey]: parsedMock[fieldKey] ?? '' });
+      } catch { /* keep raw content */ }
+    }
     if (onToken) onToken(content);
     if (process.env.DEBUG_PROMPT === 'true') {
-      console.log(`[prompt] type=${typeConfig.id} mock=true kb=${kb.text.length}`);
+      console.log(`[prompt] type=${typeConfig.id} field=${fieldKey || '*'} mock=true kb=${kb.text.length}`);
     }
   } else {
-    let systemPrompt = promptTemplates.assembleSystemPrompt(typeConfig.templateKey, context, typeConfig);
+    let systemPrompt;
+    let userPrompt;
+    if (fieldKey) {
+      const single = promptTemplates.assembleSingleFieldPrompt(
+        typeConfig.templateKey,
+        fieldKey,
+        { ...context, currentData, recordDateTime },
+        typeConfig,
+      );
+      systemPrompt = single.systemPrompt;
+      userPrompt = single.userPrompt;
+    } else {
+      systemPrompt = promptTemplates.assembleSystemPrompt(typeConfig.templateKey, context, typeConfig);
+      userPrompt = promptTemplates.assembleUserPrompt(
+        typeConfig.templateKey,
+        { ...context, currentData, recordDateTime },
+        typeConfig,
+      );
+    }
     if (kb.text) {
       systemPrompt += `\n\n---\n以下为"${disease}"诊疗参考知识（仅用于规范鉴别诊断与治疗计划，严禁据此编造患者未提供的病史、体征、辅助检查或伴发诊断）：\n${kb.text}`;
     }
@@ -392,7 +446,6 @@ async function _generateCore(typeConfig, categoryId, reqBody, onToken = null, on
       useBaseUrl = undefined;
     }
 
-    const userPrompt = promptTemplates.assembleUserPrompt(typeConfig.templateKey, context, typeConfig);
     if (process.env.DEBUG_PROMPT === 'true') {
       // Lengths only — never log patient content.
       const depLens = Object.entries(context)
@@ -400,7 +453,7 @@ async function _generateCore(typeConfig, categoryId, reqBody, onToken = null, on
         .map(([key, value]) => `${key}:${JSON.stringify(value).length}`)
         .join(', ');
       console.log(
-        `[prompt] type=${typeConfig.id} system=${systemPrompt.length} user=${userPrompt.length} kb=${kb.text.length} deps=[${depLens}]`,
+        `[prompt] type=${typeConfig.id} field=${fieldKey || '*'} system=${systemPrompt.length} user=${userPrompt.length} kb=${kb.text.length} deps=[${depLens}]`,
       );
     }
     const messages = [
@@ -408,7 +461,7 @@ async function _generateCore(typeConfig, categoryId, reqBody, onToken = null, on
       { role: 'user', content: userPrompt },
     ];
 
-    const jsonSchema = _buildJsonSchema(typeConfig);
+    const jsonSchema = _buildJsonSchema(typeConfig, fieldKey);
     const temperature = typeConfig.temperature ?? (typeConfig.id === 'dailyCourse' ? 0.7 : null);
 
     if (onToken) {
@@ -431,11 +484,11 @@ async function _generateCore(typeConfig, categoryId, reqBody, onToken = null, on
   }
 
   // Parse JSON response (tolerates markdown fences, loose newlines, trailing commas, Chinese labels)
-  const emr = _parseGeneratedEmr(content, typeConfig);
+  const emr = _parseGeneratedEmr(content, typeConfig, fieldKey);
   if (emr) {
-    return { content, emr, typeId: typeConfig.id, category: categoryId, stats };
+    return { content, emr, fieldKey: fieldKey || undefined, typeId: typeConfig.id, category: categoryId, stats };
   }
-  return { content, emr: null, parseError: true, typeId: typeConfig.id, category: categoryId, stats };
+  return { content, emr: null, fieldKey: fieldKey || undefined, parseError: true, typeId: typeConfig.id, category: categoryId, stats };
 }
 
 // ──────────────────────────────────────────────

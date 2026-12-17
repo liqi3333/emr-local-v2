@@ -152,11 +152,18 @@ function mockDiscussion(text, context) {
   }
 
   return JSON.stringify({
-    discussionParticipants: "主持人：XXX主治医师\n参加人员：XXX住院医师、XXX护士长",
+    discussionModerator: "张某某（副主任医师）",
+    discussionParticipants: "王某某（主任医师）、张某某（副主任医师）、李某某（主治医师）、赵某某（住院医师）、陈某某（护士长）",
     discussionCaseSummary: `患者因${disease}入院，诊断明确，需行手术治疗。`,
     discussionDiagnosis: disease,
-    discussionContent: `住院医师汇报病史：患者诊断明确。\n主治医师分析：诊断明确，具有手术指征，拟行手术治疗。\n护士长补充：术前宣教到位，准备完善。`,
-    discussionConclusion: `1. 诊断：${disease}\n2. 治疗方案：手术治疗\n3. 术前准备：完善检查，备皮，禁食\n4. 术后处理：抗感染，对症治疗`,
+    discussionIndication: `1. 患者${disease}诊断明确，症状持续存在\n2. 具有明确手术指征，无明显手术禁忌症`,
+    discussionSurgeryDate: "拟择期手术",
+    discussionSurgeryName: `${disease}手术`,
+    discussionAnesthesia: "全身麻醉或椎管内麻醉",
+    discussionPreparation: `1. 完善血常规、凝血功能、肝肾功能、心电图及胸片等术前检查\n2. 术区备皮，术前禁食6-8小时、禁饮4小时\n3. 签署手术及麻醉知情同意书`,
+    discussionAccidents: `1. 术中出血：熟悉局部解剖，精细操作，严密止血\n2. 周围组织或神经血管损伤：清晰显露术野后再行分离结扎\n3. 麻醉意外：术前充分评估心肺功能，术中严密监护生命体征`,
+    discussionContent: `王某某（主任医师）：患者${disease}诊断明确，拟行手术治疗合理，注意术中解剖辨认与止血。\n张某某（副主任医师）：同意手术方案，术前需再次核查影像及检验结果。\n李某某（主治医师）：患者目前生命体征平稳，无绝对手术禁忌。\n赵某某（住院医师）：已完善术前检查并完成病历记录。\n陈某某（护士长）：已做好术前宣教及护理准备。`,
+    discussionConclusion: `1. 术前诊断：${disease}\n2. 拟行手术方式及麻醉：${disease}手术，全身麻醉或椎管内麻醉\n3. 术前准备：完善检查，备皮，禁食水，签署同意书\n4. 术中防范及术后处理：精细操作防损伤，术后抗感染、观察生命体征`,
     discussionSigned: "",
   });
 }

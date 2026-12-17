@@ -51,7 +51,7 @@ router.get('/patients/:id', (req, res) => {
  */
 router.post('/patients', (req, res) => {
   try {
-    const { name, gender, age, bedNo, phone, idCard, address, id } = req.body;
+    const { name, gender, age, bedNo, inpatientNo, phone, idCard, address, nativePlace, id } = req.body;
 
     if (!name) {
       return res.status(400).json({ error: 'name is required' });
@@ -63,9 +63,11 @@ router.post('/patients', (req, res) => {
       gender: gender || '',
       age: age || 0,
       bedNo: bedNo || '',
+      inpatientNo: inpatientNo || '',
       phone: phone || '',
       idCard: idCard || '',
       address: address || '',
+      nativePlace: nativePlace || '',
     });
 
     const patient = db.getPatientById(patientId);
@@ -189,6 +191,9 @@ router.post('/records', (req, res) => {
         }
       }
     }
+    if (req.body.recordDateTime) {
+      record.recordDateTime = String(req.body.recordDateTime);
+    }
 
     const recordId = db.saveRecord(record, typeConfig);
 
@@ -231,6 +236,52 @@ router.get('/stats', (req, res) => {
     res.json(stats);
   } catch (err) {
     console.error('[GET /api/stats]', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ─── Custom Reusable Templates ─────────────────────────────────────────────
+
+router.get('/custom-templates', (req, res) => {
+  try {
+    const { scope, typeId, fieldKey } = req.query;
+    const templates = db.listCustomTemplates({ scope, typeId, fieldKey });
+    res.json({ templates });
+  } catch (err) {
+    console.error('[CRUD] GET /custom-templates error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/custom-templates', (req, res) => {
+  try {
+    const { id, scope, typeId, fieldKey, name, content } = req.body || {};
+    if (!['type', 'field'].includes(scope)) {
+      return res.status(400).json({ error: '无效的模板作用域（scope 必须为 type 或 field）' });
+    }
+    if (!typeId) {
+      return res.status(400).json({ error: '缺少病历类型 typeId' });
+    }
+    if (scope === 'field' && !fieldKey) {
+      return res.status(400).json({ error: '单字段模板缺少 fieldKey' });
+    }
+    if (!name || !String(name).trim()) {
+      return res.status(400).json({ error: '请输入模板名称' });
+    }
+    const saved = db.saveCustomTemplate({ id, scope, typeId, fieldKey: fieldKey || '', name, content });
+    res.status(201).json(saved);
+  } catch (err) {
+    console.error('[CRUD] POST /custom-templates error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.delete('/custom-templates/:id', (req, res) => {
+  try {
+    db.deleteCustomTemplate(req.params.id);
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('[CRUD] DELETE /custom-templates/:id error:', err);
     res.status(500).json({ error: err.message });
   }
 });

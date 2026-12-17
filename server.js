@@ -10,7 +10,7 @@ const settingsRouter = require('./src/routes/settings');
 const diseasesRouter = require('./src/routes/diseases');
 const knowledgeRouter = require('./src/routes/knowledge');
 const evolutionRouter = require('./src/routes/evolution');
-const { ensureDefaultRegistry, migrateLegacyTypes, migrateDependencyChain, migrateDailyCourseType, migratePostopFirstCourseType, migrateSurgeryDateField, migratePostopDailyCourseType, migrateRemoveSignatures, migrateRoundPrecautionsFields, migrateDiscussionModeratorField, migrateDeathSummaryType, migrateDeathDiscussionType, migrateDifficultDiscussionType } = require('./src/services/recordRegistry');
+const { ensureDefaultRegistry, migrateLegacyTypes, migrateDependencyChain, migrateDailyCourseType, migratePostopFirstCourseType, migrateSurgeryDateField, migratePostopDailyCourseType, migrateRemoveSignatures, migrateRoundPrecautionsFields, migrateDiscussionModeratorField, migrateDeathSummaryType, migrateDeathDiscussionType, migrateDifficultDiscussionType, migrateClearContextDependencies, migrateDiscussionFieldsV2 } = require('./src/services/recordRegistry');
 const { ensureDefaultDiseaseCategories } = require('./src/services/diseaseRegistry');
 
 const app = express();
@@ -73,6 +73,8 @@ migrateDiscussionModeratorField();
 migrateDeathSummaryType();
 migrateDeathDiscussionType();
 migrateDifficultDiscussionType();
+migrateClearContextDependencies();
+migrateDiscussionFieldsV2();
 ensureDefaultDiseaseCategories();
 
 // ── Start server ──

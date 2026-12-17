@@ -545,6 +545,74 @@ function migrateDifficultDiscussionType() {
   return changed;
 }
 
+// ──────────────────────────────────────────────
+//  One-time migration: clear fixed contextDependencies (replaced by user-checked cross-tab context)
+// ──────────────────────────────────────────────
+
+const CLEAR_CONTEXT_DEPS_MIGRATION_KEY = 'migration_clear_context_deps_v1';
+
+function migrateClearContextDependencies() {
+  if (db.getSetting(CLEAR_CONTEXT_DEPS_MIGRATION_KEY) === 'done') return false;
+
+  const registry = getRegistry();
+  if (!registry) return false;
+
+  let changed = false;
+  for (const cat of registry.categories || []) {
+    for (const type of cat.types || []) {
+      if (Array.isArray(type.contextDependencies) && type.contextDependencies.length > 0) {
+        type.contextDependencies = [];
+        changed = true;
+      }
+    }
+  }
+
+  if (changed) saveRegistry(registry);
+  db.setSetting(CLEAR_CONTEXT_DEPS_MIGRATION_KEY, 'done');
+  return changed;
+}
+
+// ──────────────────────────────────────────────
+//  One-time migration: update 术前讨论 fields (术前诊断 + 6 new fields)
+// ──────────────────────────────────────────────
+
+const DISCUSSION_FIELDS_V2_KEY = 'migration_discussion_fields_v2';
+
+function migrateDiscussionFieldsV2() {
+  if (db.getSetting(DISCUSSION_FIELDS_V2_KEY) === 'done') return false;
+
+  const registry = getRegistry();
+  if (!registry) return false;
+
+  const defaultClinical = DEFAULT_REGISTRY.categories?.find(c => c.id === 'clinicalRecords');
+  const defaultDiscussion = defaultClinical?.types?.find(t => t.id === 'discussion');
+  if (!defaultDiscussion) return false;
+
+  let changed = false;
+  const clinical = (registry.categories || []).find(c => c.id === 'clinicalRecords');
+  const dbDiscussion = clinical?.types?.find(t => t.id === 'discussion');
+  if (dbDiscussion) {
+    const existingEnabled = new Map(
+      (dbDiscussion.fields || []).map(f => [f.key, f.enabled !== false])
+    );
+    const defaultKeys = new Set(defaultDiscussion.fields.map(f => f.key));
+    const customExtras = (dbDiscussion.fields || []).filter(f => !defaultKeys.has(f.key));
+
+    dbDiscussion.fields = [
+      ...defaultDiscussion.fields.map(f => ({
+        ...JSON.parse(JSON.stringify(f)),
+        enabled: existingEnabled.has(f.key) ? existingEnabled.get(f.key) : (f.enabled !== false),
+      })),
+      ...customExtras,
+    ];
+    changed = true;
+  }
+
+  if (changed) saveRegistry(registry);
+  db.setSetting(DISCUSSION_FIELDS_V2_KEY, 'done');
+  return changed;
+}
+
 module.exports = {
   getDefaultRegistry,
   getRegistry,
@@ -566,4 +634,6 @@ module.exports = {
   migrateDeathSummaryType,
   migrateDeathDiscussionType,
   migrateDifficultDiscussionType,
+  migrateClearContextDependencies,
+  migrateDiscussionFieldsV2,
 };

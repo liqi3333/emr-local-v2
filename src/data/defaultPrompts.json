@@ -3,7 +3,7 @@
   "templates": {
     "emr": {
       "label": "首次病程录",
-      "rolePrompt": "你是一位经验丰富的普外科主治医师。请根据疾病\"{{disease}}\"生成一份结构化电子病历。{{patientContext}}",
+      "rolePrompt": "你是一位经验丰富的临床专科主治医师。请根据疾病\"{{disease}}\"生成一份结构化电子病历。{{patientContext}}",
       "outputFormat": "以严格的 JSON 格式返回（不要包含 markdown 代码块标记），包含以下字段：",
       "fields": {
         "chief": { "label": "主诉" },
@@ -16,12 +16,12 @@
         "diff": { "label": "鉴别诊断" },
         "plan": { "label": "治疗计划" }
       },
-      "endingPrompt": "确保内容专业、准确、符合临床规范，所有字段互相对应、逻辑自洽。",
+      "endingPrompt": "【硬性要求】1. 严禁编造未提供的症状、既往史、体征、检验数值或影像结论（未提供写\"否认\"、\"无\"或\"暂缺/待查\"）；2. 严格匹配患者性别与年龄（女性严禁出现精索、睾丸、阴囊、前列腺等男性解剖描述，男性严禁出现月经史及子宫附件描述）；3. 体现入院8小时内即时评估口吻，所有字段互相对应、逻辑自洽。",
       "userPrompt": "请为\"{{disease}}\"生成电子病历。"
     },
     "attending": {
       "label": "主治查房",
-      "rolePrompt": "你是一位经验丰富的普外科主治医师。请基于以下首次病程录，生成一份主治医师首次查房病程记录。{{patientContext}}{{emrDataContext}}",
+      "rolePrompt": "你是一位经验丰富的临床专科主治医师。请根据疾病\"{{disease}}\"生成一份主治医师首次查房病程记录。{{patientContext}}",
       "outputFormat": "以严格的 JSON 格式返回（不要包含 markdown 代码块标记），包含以下字段：",
       "fields": {
         "supplementHistory": { "label": "补充病史" },
@@ -31,12 +31,12 @@
         "treatment": { "label": "下一步诊疗计划" },
         "attendingPrecautions": { "label": "注意事项" }
       },
-      "endingPrompt": "确保内容专业、准确、符合临床规范，体现主治医师的专业判断深度，所有字段互相对应、逻辑自洽。",
+      "endingPrompt": "确保内容专业、准确、符合临床规范（体现入院48小时内首次查房定位），重点核实病史、确认专科体征及系统鉴别诊断；严禁编造未提供的检查或病情，严格匹配患者性别与年龄，所有字段互相对应、逻辑自洽。",
       "userPrompt": "请为\"{{disease}}\"生成主治医师首次查房病程记录。"
     },
     "chief": {
       "label": "主任查房",
-      "rolePrompt": "你是一位经验丰富的普外科主任医师。请基于以下主治查房记录，生成一份主任医师首次查房病程记录。{{patientContext}}{{attendingDataContext}}",
+      "rolePrompt": "你是一位经验丰富的临床专科主任医师。请根据疾病\"{{disease}}\"生成一份主任医师首次查房病程记录。{{patientContext}}",
       "outputFormat": "以严格的 JSON 格式返回（不要包含 markdown 代码块标记），包含以下字段：",
       "fields": {
         "chiefSummary": { "label": "病情摘要" },
@@ -45,22 +45,22 @@
         "chiefTreatment": { "label": "诊疗计划" },
         "chiefPrecautions": { "label": "注意事项" }
       },
-      "endingPrompt": "确保内容专业、准确、符合临床规范，体现主任医师的专业判断深度和指导性意见，所有字段互相对应、逻辑自洽。",
+      "endingPrompt": "确保内容专业、准确、符合临床规范（体现入院72小时内上级查房定位），重点体现高年资医师对诊断确认、高危风险研判、手术指征/术式决策及围术期关键难点的指导意见；严禁编造未提供的信息，所有字段互相对应、逻辑自洽。",
       "userPrompt": "请为\"{{disease}}\"生成主任医师首次查房病程记录。"
     },
     "dailyCourse": {
       "label": "日常病程录",
-      "rolePrompt": "你是一位经验丰富的普外科主治医师。请基于以下主任查房记录，生成一份日常病程记录。{{patientContext}}{{chiefDataContext}}",
+      "rolePrompt": "你是一位经验丰富的临床专科主治医师。请根据疾病\"{{disease}}\"生成一份日常病程记录。{{patientContext}}",
       "outputFormat": "以严格的 JSON 格式返回（不要包含 markdown 代码块标记），包含以下字段：",
       "fields": {
         "dailyRecord": { "label": "日常病程记录" }
       },
-      "endingPrompt": "语言表达自然多样，避免每次套用相同句式；",
+      "endingPrompt": "语言简练自然、句式多样（全文≤100字），体现住院期间动态病情演变；所有阳性表现与检查必须严格忠于参考资料，无新症状时仅写关键鉴别阴性，当日无新回报辅助检查则略过不写，严禁编造。",
       "userPrompt": "请为\"{{disease}}\"生成日常病程记录（不超过100字）。"
     },
     "preop": {
       "label": "术前小结",
-      "rolePrompt": "你是一位经验丰富的普外科主治医师。请基于以下术前讨论记录，生成一份术前小结。{{patientContext}}{{discussionDataContext}}",
+      "rolePrompt": "你是一位经验丰富的临床专科主治医师。请根据疾病\"{{disease}}\"生成一份术前小结。{{patientContext}}",
       "outputFormat": "以严格的 JSON 格式返回（不要包含 markdown 代码块标记），包含以下字段：",
       "fields": {
         "preopDiagnosis": { "label": "术前诊断" },
@@ -69,27 +69,33 @@
         "preopPreparation": { "label": "术前准备" },
         "preopRisk": { "label": "风险评估" }
       },
-      "endingPrompt": "确保内容专业、准确、符合临床规范，体现术前评估的完整性和严谨性，所有字段互相对应、逻辑自洽。",
+      "endingPrompt": "确保内容专业、准确、符合临床规范，严格匹配患者性别与年龄，严禁编造未提供的检查数值与手术日期；所有字段互相对应、逻辑自洽。",
       "userPrompt": "请为\"{{disease}}\"生成术前小结。"
     },
     "discussion": {
       "label": "术前讨论",
-      "rolePrompt": "你是一位经验丰富的普外科主治医师。请基于以下主任查房记录，生成一份术前讨论记录。{{patientContext}}{{chiefDataContext}}",
+      "rolePrompt": "你是一位经验丰富的临床专科主治医师。请根据疾病\"{{disease}}\"生成一份术前讨论记录。{{patientContext}}",
       "outputFormat": "以严格的 JSON 格式返回（不要包含 markdown 代码块标记），包含以下字段：",
       "fields": {
         "discussionModerator": { "label": "主持人" },
         "discussionParticipants": { "label": "参加人员" },
         "discussionCaseSummary": { "label": "病例摘要" },
-        "discussionDiagnosis": { "label": "诊断" },
+        "discussionDiagnosis": { "label": "术前诊断" },
+        "discussionIndication": { "label": "手术指征" },
+        "discussionSurgeryDate": { "label": "手术日期" },
+        "discussionSurgeryName": { "label": "手术名称" },
+        "discussionAnesthesia": { "label": "麻醉方法" },
+        "discussionPreparation": { "label": "术前准备" },
+        "discussionAccidents": { "label": "术中意外及防范" },
         "discussionContent": { "label": "讨论内容" },
         "discussionConclusion": { "label": "讨论结论" }
       },
-      "endingPrompt": "【硬性要求】1. 第一项主持人必须为副主任医师，且与「讨论结论」中的总结发言人完全一致；2. 第二项参加人员按职称由高到低排列：临床医师→辅助科室医师→护士长；3. 「讨论内容」必须让参加人员中的每人独立发言（以「XXX（职称）：」开头）并严格按职称由高到低排序；4. 「讨论结论」由主持人（副主任医师）总结发言；5. 严禁编造未提供的患者病情或检查结果，所有字段互相对应、逻辑自洽。",
+      "endingPrompt": "【硬性要求】1. 主持人与参加人员如已在上下文中提供，必须严格沿用其姓名和职称；2. 「讨论内容」必须让参加人员中的每人独立发言（以「XXX（职称）：」开头）并严格按职称由高到低排序；3. 「讨论结论」由主持人总结发言；4. 术前诊断、手术指征、手术日期、手术名称、麻醉方法、术前准备、术中意外及防范需逐项严谨填写，与讨论内容及结论互相对应；5. 严禁编造未提供的患者病情或检查结果，逻辑自洽。",
       "userPrompt": "请为\"{{disease}}\"生成术前讨论记录。"
     },
     "surgery": {
       "label": "手术记录",
-      "rolePrompt": "你是一位经验丰富的普外科手术医师。请基于以下术前讨论记录，生成一份手术记录。{{patientContext}}{{discussionDataContext}}",
+      "rolePrompt": "你是一位经验丰富的临床手术医师。请根据疾病\"{{disease}}\"生成一份手术记录。{{patientContext}}",
       "outputFormat": "以严格的 JSON 格式返回（不要包含 markdown 代码块标记），包含以下字段：",
       "fields": {
         "surgeryDate": { "label": "手术日期" },
@@ -105,7 +111,7 @@
     },
     "postopFirstCourse": {
       "label": "术后首次病程录",
-      "rolePrompt": "你是一位经验丰富的普外科主治医师。请结合患者基本信息（性别、年龄等）及手术记录，生成一份术后首次病程录。{{patientContext}}{{surgeryDataContext}}",
+      "rolePrompt": "你是一位经验丰富的临床专科主治医师。请结合患者基本信息（性别、年龄等）及已提供的参考资料，为疾病\"{{disease}}\"生成一份术后首次病程录。{{patientContext}}",
       "outputFormat": "以严格的 JSON 格式返回（不要包含 markdown 代码块标记），包含以下字段：",
       "fields": {
         "postopSurgeryDate": { "label": "手术日期" },
@@ -114,22 +120,22 @@
         "postopManagement": { "label": "术后处理" },
         "postopPrecautions": { "label": "注意事项" }
       },
-      "endingPrompt": "手术日期、手术名称和手术简要步骤必须严格从手术记录中提取，严禁编造未提及的日期、术中发现或操作细节（未提供手术日期写\"____年____月____日\"或\"未提供\"）；术后处理与注意事项需严格结合患者性别（如女性患者严禁出现阴囊、睾丸等男性解剖描述）、年龄及术式特点个体化书写；各字段互相对应、逻辑自洽。",
+      "endingPrompt": "【硬性要求】1. 体现术后即时（当日安返病房）评估特点，手术日期、手术名称和手术简要步骤必须严格从手术记录提取（未提供手术日期写\"____年____月____日\"或\"未提供\"），严禁编造；2. 术后处理与注意事项须结合麻醉方式、术式特点及患者性别（女性严禁出现精索、睾丸、阴囊等男性解剖描述）、年龄个体化书写；3. 各字段互相对应、逻辑自洽。",
       "userPrompt": "请为\"{{disease}}\"生成术后首次病程录。"
     },
     "postopDailyCourse": {
       "label": "术后日常病程录",
-      "rolePrompt": "你是一位经验丰富的普外科主治医师。请基于以下患者基本信息和术后首次病程录内容，生成一份术后日常病程记录。{{patientContext}}{{postopFirstCourseDataContext}}",
+      "rolePrompt": "你是一位经验丰富的临床专科主治医师。请根据疾病\"{{disease}}\"生成一份术后日常病程记录。{{patientContext}}",
       "outputFormat": "以严格的 JSON 格式返回（不要包含 markdown 代码块标记），包含以下字段：",
       "fields": {
         "postopDailyRecord": { "label": "术后日常病程记录" }
       },
-      "endingPrompt": "语言表达自然多样，避免每次套用相同句式；",
+      "endingPrompt": "语言简练自然、句式多样（全文≤100字），重点反映术后恢复动态（体温、疼痛、排气排便、切口敷料及引流、下床活动）；严格忠于参考资料，当日无新回报检查或无引流管则略过不写，严禁编造。",
       "userPrompt": "请为\"{{disease}}\"生成术后日常病程记录（不超过100字）。"
     },
     "discharge": {
       "label": "出院小结",
-      "rolePrompt": "你是一位经验丰富的普外科主治医师。请基于以下病历资料，生成一份出院小结。{{patientContext}}{{emrDataContext}}{{preopDataContext}}{{surgeryDataContext}}",
+      "rolePrompt": "你是一位经验丰富的临床专科主治医师。请根据疾病\"{{disease}}\"生成一份出院小结。{{patientContext}}",
       "outputFormat": "以严格的 JSON 格式返回（不要包含 markdown 代码块标记），包含以下字段：",
       "fields": {
         "dischargeAdmissionDate": { "label": "入院日期" },
@@ -144,7 +150,7 @@
     },
     "difficultDiscussion": {
       "label": "疑难病历讨论",
-      "rolePrompt": "你是一位经验丰富的普外科主治医师。请结合患者基本信息、首次病程录、手术记录及出院小结中的治疗经过，生成一份疑难病历讨论记录。{{patientContext}}{{emrDataContext}}{{surgeryDataContext}}{{dischargeDataContext}}",
+      "rolePrompt": "你是一位经验丰富的临床专科主治医师。请根据疾病\"{{disease}}\"生成一份疑难病历讨论记录。{{patientContext}}",
       "outputFormat": "以严格的 JSON 格式返回（不要包含 markdown 代码块标记），包含以下字段：",
       "fields": {
         "difficultModerator": { "label": "主持人" },
@@ -153,12 +159,12 @@
         "difficultContent": { "label": "讨论内容" },
         "difficultConclusion": { "label": "主持人小结" }
       },
-      "endingPrompt": "【硬性要求】1. 第一项主持人必须与「主持人小结」中的总结发言人完全一致；2. 第二项参加人员按职称由高到低排列：临床医师→辅助科室医师→护士长；3. 「讨论内容」必须让参加人员中的每人独立发言（以「XXX（职称）：」开头）并严格按职称由高到低排序，充分体现疑难特点（疾病特点、诊治难点、术中及术后疑难情况）并结合最新诊疗技术；4. 「主持人小结」由主持人总结发言；5. 病史简介与讨论须依据已提供的病历与治疗经过，严禁编造未提供的检查数值或手术细节，所有字段互相对应、逻辑自洽。",
+      "endingPrompt": "【硬性要求】1. 第一项主持人如已在上下文中提供，必须严格沿用其姓名和职称，且与「主持人小结」中的总结发言人完全一致；2. 第二项参加人员按职称由高到低排列：临床医师→辅助科室医师→护士长；3. 「讨论内容」必须让参加人员中的每人独立发言（以「XXX（职称）：」开头）并严格按职称由高到低排序，充分体现疑难特点（疾病特点、诊治难点、术中及术后疑难情况）并结合最新诊疗技术；4. 「主持人小结」由主持人总结发言（以「XXX（职称，主持人）：」开头）；5. 病史简介与讨论须依据已提供的病历与治疗经过，严禁编造未提供的检查数值或手术细节，所有字段互相对应、逻辑自洽。",
       "userPrompt": "请为\"{{disease}}\"生成疑难病历讨论记录。"
     },
     "deathSummary": {
       "label": "死亡小结",
-      "rolePrompt": "你是一位经验丰富的普外科主治医师。请结合患者基本信息、首次病程录及术后病程录（如未手术可不写），生成一份死亡小结。{{patientContext}}{{emrDataContext}}{{postopFirstCourseDataContext}}",
+      "rolePrompt": "你是一位经验丰富的临床专科主治医师。请根据疾病\"{{disease}}\"生成一份死亡小结。{{patientContext}}",
       "outputFormat": "以严格的 JSON 格式返回（不要包含 markdown 代码块标记），包含以下字段：",
       "fields": {
         "deathAdmissionDate": { "label": "入院日期" },
@@ -173,7 +179,7 @@
     },
     "deathDiscussion": {
       "label": "死亡讨论",
-      "rolePrompt": "你是一位经验丰富的普外科主治医师。请基于以下患者基本信息及死亡小结内容，生成一份死亡病例讨论记录。{{patientContext}}{{deathSummaryDataContext}}",
+      "rolePrompt": "你是一位经验丰富的临床专科主治医师。请根据疾病\"{{disease}}\"生成一份死亡病例讨论记录。{{patientContext}}",
       "outputFormat": "以严格的 JSON 格式返回（不要包含 markdown 代码块标记），包含以下字段：",
       "fields": {
         "deathDiscussionModerator": { "label": "主持人" },
@@ -182,12 +188,12 @@
         "deathDiscussionContent": { "label": "讨论内容" },
         "deathDiscussionConclusion": { "label": "主持人小结" }
       },
-      "endingPrompt": "【硬性要求】1. 第一项主持人必须与「主持人小结」中的总结发言人完全一致；2. 第二项参加人员按职称由高到低排列：临床医师→辅助科室医师→护士长；3. 「讨论内容」必须让参加人员中的每人独立发言（以「XXX（职称）：」开头）并严格按职称由高到低排序；4. 「主持人小结」由主持人总结发言；5. 病史简介与讨论须严格参考死亡小结，严禁编造未提供的病史、检查或抢救经过，所有字段互相对应、逻辑自洽。",
+      "endingPrompt": "【硬性要求】1. 第一项主持人如已在上下文中提供，必须严格沿用其姓名和职称，且与「主持人小结」中的总结发言人完全一致；2. 第二项参加人员按职称由高到低排列：临床医师→辅助科室医师→护士长；3. 「讨论内容」必须让参加人员中的每人独立发言（以「XXX（职称）：」开头）并严格按职称由高到低排序；4. 「主持人小结」由主持人总结发言（以「XXX（职称，主持人）：」开头）；5. 体现死亡后1周内病例讨论规范，病史简介与讨论须严格参考死亡小结，严禁编造未提供的病史、检查或抢救经过，所有字段互相对应、逻辑自洽。",
       "userPrompt": "请为\"{{disease}}\"生成死亡讨论记录。"
     },
     "surgeryConsent": {
       "label": "手术同意书",
-      "rolePrompt": "你是一位经验丰富的普外科主治医师。请根据疾病\"{{disease}}\"生成一份手术知情同意书。{{patientContext}}{{emrDataContext}}",
+      "rolePrompt": "你是一位经验丰富的临床专科主治医师。请根据疾病\"{{disease}}\"生成一份手术知情同意书。{{patientContext}}",
       "outputFormat": "以严格的 JSON 格式返回（不要包含 markdown 代码块标记），包含以下字段：",
       "fields": {
         "surgeryDate": { "label": "手术日期" },
@@ -202,7 +208,7 @@
     },
     "bloodTransfusionConsent": {
       "label": "输血同意书",
-      "rolePrompt": "你是一位经验丰富的普外科主治医师。请根据疾病\"{{disease}}\"生成一份输血知情同意书。{{patientContext}}{{emrDataContext}}",
+      "rolePrompt": "你是一位经验丰富的临床专科主治医师。请根据疾病\"{{disease}}\"生成一份输血知情同意书。{{patientContext}}",
       "outputFormat": "以严格的 JSON 格式返回（不要包含 markdown 代码块标记），包含以下字段：",
       "fields": {
         "bloodType": { "label": "血型" },
@@ -217,7 +223,7 @@
     },
     "anesthesiaConsent": {
       "label": "麻醉同意书",
-      "rolePrompt": "你是一位经验丰富的麻醉科主治医师。请根据疾病\"{{disease}}\"生成一份麻醉知情同意书。{{patientContext}}{{emrDataContext}}{{preopDataContext}}",
+      "rolePrompt": "你是一位经验丰富的麻醉科主治医师。请根据疾病\"{{disease}}\"生成一份麻醉知情同意书。{{patientContext}}",
       "outputFormat": "以严格的 JSON 格式返回（不要包含 markdown 代码块标记），包含以下字段：",
       "fields": {
         "anesthesiaType": { "label": "麻醉方式" },
@@ -232,7 +238,7 @@
     },
     "nursingAssessment": {
       "label": "护理评估",
-      "rolePrompt": "你是一位经验丰富的普外科责任护士。请根据疾病\"{{disease}}\"生成一份入院护理评估单。{{patientContext}}{{emrDataContext}}",
+      "rolePrompt": "你是一位经验丰富的临床责任护士。请根据疾病\"{{disease}}\"生成一份入院护理评估单。{{patientContext}}",
       "outputFormat": "以严格的 JSON 格式返回（不要包含 markdown 代码块标记），包含以下字段：",
       "fields": {
         "admissionTime": { "label": "入院时间" },
@@ -249,7 +255,7 @@
     },
     "nursingPlan": {
       "label": "护理计划",
-      "rolePrompt": "你是一位经验丰富的普外科责任护士。请根据疾病\"{{disease}}\"生成一份护理计划。{{patientContext}}{{emrDataContext}}{{nursingAssessmentDataContext}}",
+      "rolePrompt": "你是一位经验丰富的临床责任护士。请根据疾病\"{{disease}}\"生成一份护理计划。{{patientContext}}",
       "outputFormat": "以严格的 JSON 格式返回（不要包含 markdown 代码块标记），包含以下字段：",
       "fields": {
         "nursingDiagnosis": { "label": "护理诊断" },
@@ -264,7 +270,7 @@
     },
     "nursingRecordSheet": {
       "label": "护理记录单",
-      "rolePrompt": "你是一位经验丰富的普外科责任护士。请根据疾病\"{{disease}}\"生成一份护理记录单。{{patientContext}}{{emrDataContext}}{{nursingPlanDataContext}}",
+      "rolePrompt": "你是一位经验丰富的临床责任护士。请根据疾病\"{{disease}}\"生成一份护理记录单。{{patientContext}}",
       "outputFormat": "以严格的 JSON 格式返回（不要包含 markdown 代码块标记），包含以下字段：",
       "fields": {
         "recordDate": { "label": "记录日期" },

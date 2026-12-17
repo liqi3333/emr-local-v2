@@ -11,7 +11,7 @@ const RECORD_DATA_COLUMNS = [
   'chiefSummary', 'chiefDiagnosis', 'chiefAnalysis', 'chiefTreatment', 'chiefPrecautions', 'chiefSigned',
   'dailyRecord',
   'preopDiagnosis', 'preopIndication', 'preopPlan', 'preopPreparation', 'preopRisk', 'preopSigned',
-  'discussionModerator', 'discussionParticipants', 'discussionCaseSummary', 'discussionDiagnosis', 'discussionContent', 'discussionConclusion', 'discussionSigned',
+  'discussionModerator', 'discussionParticipants', 'discussionCaseSummary', 'discussionDiagnosis', 'discussionIndication', 'discussionSurgeryDate', 'discussionSurgeryName', 'discussionAnesthesia', 'discussionPreparation', 'discussionAccidents', 'discussionContent', 'discussionConclusion', 'discussionSigned',
   'surgeryDate', 'surgeryName', 'surgerySurgeon', 'surgeryAssistant', 'surgeryAnesthesia', 'surgeryProcess', 'surgeryFindings', 'surgerySigned',
   'postopSurgeryDate', 'postopSurgeryName', 'postopSteps', 'postopManagement', 'postopPrecautions',
   'postopDailyRecord',

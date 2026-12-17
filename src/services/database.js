@@ -52,9 +52,11 @@ class EMRDatabase {
         gender TEXT DEFAULT '',
         age INTEGER DEFAULT 0,
         bedNo TEXT DEFAULT '',
+        inpatientNo TEXT DEFAULT '',
         phone TEXT DEFAULT '',
         idCard TEXT DEFAULT '',
         address TEXT DEFAULT '',
+        nativePlace TEXT DEFAULT '',
         createdAt TEXT NOT NULL,
         updatedAt TEXT NOT NULL
       );
@@ -98,6 +100,12 @@ class EMRDatabase {
         discussionParticipants TEXT DEFAULT '',
         discussionCaseSummary TEXT DEFAULT '',
         discussionDiagnosis TEXT DEFAULT '',
+        discussionIndication TEXT DEFAULT '',
+        discussionSurgeryDate TEXT DEFAULT '',
+        discussionSurgeryName TEXT DEFAULT '',
+        discussionAnesthesia TEXT DEFAULT '',
+        discussionPreparation TEXT DEFAULT '',
+        discussionAccidents TEXT DEFAULT '',
         discussionContent TEXT DEFAULT '',
         discussionConclusion TEXT DEFAULT '',
         discussionSigned TEXT DEFAULT '',
@@ -156,6 +164,20 @@ class EMRDatabase {
         value TEXT NOT NULL,
         updatedAt TEXT NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS custom_templates (
+        id TEXT PRIMARY KEY,
+        scope TEXT NOT NULL,
+        typeId TEXT NOT NULL,
+        fieldKey TEXT DEFAULT '',
+        name TEXT NOT NULL,
+        content TEXT NOT NULL,
+        createdAt TEXT NOT NULL,
+        updatedAt TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_custom_templates_lookup
+        ON custom_templates(scope, typeId, fieldKey);
     `);
 
     // P2: column additions, category backfill, and type/category indexes
@@ -198,6 +220,17 @@ class EMRDatabase {
         setVersion.run(m.version, new Date().toISOString());
       });
       tx();
+    }
+
+    // Safety net: ensure any newly added RECORD_DATA_COLUMNS exist in records table
+    const recordCols = new Set(
+      this._db.prepare('PRAGMA table_info(records)').all().map(c => c.name)
+    );
+    for (const col of RECORD_DATA_COLUMNS) {
+      if (!recordCols.has(col)) {
+        _validateIdent(col);
+        this._db.exec(`ALTER TABLE records ADD COLUMN ${col} TEXT DEFAULT ''`);
+      }
     }
   }
 
@@ -378,6 +411,34 @@ class EMRDatabase {
           }
         },
       },
+      {
+        version: 13,
+        run: (db) => {
+          const existingCols = new Set(
+            db.prepare('PRAGMA table_info(patients)').all().map(c => c.name)
+          );
+          for (const col of ['inpatientNo', 'nativePlace']) {
+            if (!existingCols.has(col)) {
+              _validateIdent(col);
+              db.exec(`ALTER TABLE patients ADD COLUMN ${col} TEXT DEFAULT ''`);
+            }
+          }
+        },
+      },
+      {
+        version: 14,
+        run: (db) => {
+          const existingCols = new Set(
+            db.prepare('PRAGMA table_info(records)').all().map(c => c.name)
+          );
+          for (const col of ['discussionIndication', 'discussionSurgeryDate', 'discussionSurgeryName', 'discussionAnesthesia', 'discussionPreparation', 'discussionAccidents']) {
+            if (!existingCols.has(col)) {
+              _validateIdent(col);
+              db.exec(`ALTER TABLE records ADD COLUMN ${col} TEXT DEFAULT ''`);
+            }
+          }
+        },
+      },
     ];
   }
 
@@ -425,33 +486,37 @@ class EMRDatabase {
 
     if (existing) {
       this._db.prepare(`
-        UPDATE patients SET name = ?, gender = ?, age = ?, bedNo = ?, 
-        phone = ?, idCard = ?, address = ?, updatedAt = ?
+        UPDATE patients SET name = ?, gender = ?, age = ?, bedNo = ?, inpatientNo = ?,
+        phone = ?, idCard = ?, address = ?, nativePlace = ?, updatedAt = ?
         WHERE id = ?
       `).run(
         patient.name,
         patient.gender || '',
         patient.age || 0,
         patient.bedNo || '',
+        patient.inpatientNo || '',
         patient.phone || '',
         patient.idCard || '',
         patient.address || '',
+        patient.nativePlace || '',
         now,
         id
       );
     } else {
       this._db.prepare(`
-        INSERT INTO patients (id, name, gender, age, bedNo, phone, idCard, address, createdAt, updatedAt)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO patients (id, name, gender, age, bedNo, inpatientNo, phone, idCard, address, nativePlace, createdAt, updatedAt)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         id,
         patient.name,
         patient.gender || '',
         patient.age || 0,
         patient.bedNo || '',
+        patient.inpatientNo || '',
         patient.phone || '',
         patient.idCard || '',
         patient.address || '',
+        patient.nativePlace || '',
         now,
         now
       );
@@ -523,6 +588,9 @@ class EMRDatabase {
     const content = typeConfig
       ? this._buildRecordContentFromRegistry(record, typeConfig)
       : this._buildRecordContent(record);
+    if (record.recordDateTime) {
+      content.recordDateTime = record.recordDateTime;
+    }
 
     if (isUpdate) {
       const setClauses = [
@@ -626,6 +694,12 @@ class EMRDatabase {
           discussionParticipants: record.discussionParticipants || '',
           discussionCaseSummary: record.discussionCaseSummary || '',
           discussionDiagnosis: record.discussionDiagnosis || '',
+          discussionIndication: record.discussionIndication || '',
+          discussionSurgeryDate: record.discussionSurgeryDate || '',
+          discussionSurgeryName: record.discussionSurgeryName || '',
+          discussionAnesthesia: record.discussionAnesthesia || '',
+          discussionPreparation: record.discussionPreparation || '',
+          discussionAccidents: record.discussionAccidents || '',
           discussionContent: record.discussionContent || '',
           discussionConclusion: record.discussionConclusion || '',
           discussionSigned: record.discussionSigned || ''
@@ -791,6 +865,62 @@ class EMRDatabase {
       VALUES (?, ?, ?)
       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updatedAt = excluded.updatedAt
     `).run(key, value, now);
+  }
+
+  // ─── Custom Reusable Templates (type-level & field-level) ───
+
+  listCustomTemplates({ scope, typeId, fieldKey = '' } = {}) {
+    const conditions = [];
+    const params = [];
+    if (scope) {
+      conditions.push('scope = ?');
+      params.push(scope);
+    }
+    if (typeId) {
+      conditions.push('typeId = ?');
+      params.push(typeId);
+    }
+    if (scope === 'field' && fieldKey !== undefined) {
+      conditions.push('fieldKey = ?');
+      params.push(fieldKey || '');
+    }
+    const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+    return this._db
+      .prepare(`SELECT * FROM custom_templates ${where} ORDER BY updatedAt DESC`)
+      .all(...params)
+      .map((row) => {
+        let parsed = row.content;
+        if (row.scope === 'type') {
+          try { parsed = JSON.parse(row.content); } catch { /* keep raw */ }
+        }
+        return { ...row, content: parsed };
+      });
+  }
+
+  saveCustomTemplate({ id, scope, typeId, fieldKey = '', name, content }) {
+    const now = new Date().toISOString();
+    const tplId = id || `tpl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const serialized = scope === 'type' && typeof content !== 'string'
+      ? JSON.stringify(content || {})
+      : String(content ?? '');
+    this._db.prepare(`
+      INSERT INTO custom_templates (id, scope, typeId, fieldKey, name, content, createdAt, updatedAt)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        name = excluded.name,
+        content = excluded.content,
+        updatedAt = excluded.updatedAt
+    `).run(tplId, scope, typeId, fieldKey || '', name.trim(), serialized, now, now);
+
+    const saved = this._db.prepare('SELECT * FROM custom_templates WHERE id = ?').get(tplId);
+    if (saved && saved.scope === 'type') {
+      try { saved.content = JSON.parse(saved.content); } catch { /* ignore */ }
+    }
+    return saved;
+  }
+
+  deleteCustomTemplate(id) {
+    this._db.prepare('DELETE FROM custom_templates WHERE id = ?').run(id);
   }
 
   close() {

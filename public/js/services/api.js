@@ -284,12 +284,15 @@ async function _readSSEStream(response, onChunk, onActivity = null) {
  * @param {object} [overrides] - provider/model/apiKey/baseUrl overrides
  * @returns {Promise<{ emr: object|null, content: string, typeId: string, category: string, parseError?: boolean }>}
  */
-export async function generateRecord(typeId, { disease, patientInfo = {}, contextData = {} } = {}, overrides = {}) {
+export async function generateRecord(typeId, { disease, patientInfo = {}, contextData = {}, fieldKey = null, currentData = null, recordDateTime = '' } = {}, overrides = {}) {
   const cfg = getModelConfig();
   const body = {
     disease,
     patientInfo,
     ...contextData,
+    ...(fieldKey ? { fieldKey } : {}),
+    ...(currentData && Object.keys(currentData).length > 0 ? { currentData } : {}),
+    ...(recordDateTime ? { recordDateTime } : {}),
     provider: overrides.provider || cfg?.provider,
     model: overrides.model || cfg?.model,
     apiKey: overrides.apiKey || cfg?.apiKey,
@@ -316,12 +319,15 @@ export async function generateRecord(typeId, { disease, patientInfo = {}, contex
  * @param {object} [overrides] - provider/model/apiKey/baseUrl
  * @returns {Promise<{ emr: object|null, content: string, typeId: string, category: string, parseError?: boolean }>}
  */
-export async function generateRecordStream(typeId, { disease, patientInfo = {}, contextData = {} } = {}, onProgress, overrides = {}) {
+export async function generateRecordStream(typeId, { disease, patientInfo = {}, contextData = {}, fieldKey = null, currentData = null, recordDateTime = '' } = {}, onProgress, overrides = {}) {
   const cfg = getModelConfig();
   const body = {
     disease,
     patientInfo,
     ...contextData,
+    ...(fieldKey ? { fieldKey } : {}),
+    ...(currentData && Object.keys(currentData).length > 0 ? { currentData } : {}),
+    ...(recordDateTime ? { recordDateTime } : {}),
     provider: overrides.provider || cfg?.provider,
     model: overrides.model || cfg?.model,
     apiKey: overrides.apiKey || cfg?.apiKey,
@@ -560,6 +566,45 @@ export async function createPromptTemplateSkeleton(templateKey, label) {
 export async function cleanupPromptTemplate(templateKey) {
   const res = await fetchWithTimeout(`${BASE}/prompts/cleanup/${encodeURIComponent(templateKey)}`, {
     method: 'POST',
+  }, TIMEOUT);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: res.statusText }));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+// ── Custom Reusable Templates (type & field) ───────────────────────────────
+
+export async function listCustomTemplates({ scope, typeId, fieldKey = '' } = {}) {
+  const params = new URLSearchParams();
+  if (scope) params.set('scope', scope);
+  if (typeId) params.set('typeId', typeId);
+  if (fieldKey) params.set('fieldKey', fieldKey);
+  const res = await fetchWithTimeout(`${BASE}/custom-templates?${params.toString()}`, {}, TIMEOUT);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: res.statusText }));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+export async function saveCustomTemplate(payload) {
+  const res = await fetchWithTimeout(`${BASE}/custom-templates`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  }, TIMEOUT);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: res.statusText }));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+export async function deleteCustomTemplate(id) {
+  const res = await fetchWithTimeout(`${BASE}/custom-templates/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
   }, TIMEOUT);
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));

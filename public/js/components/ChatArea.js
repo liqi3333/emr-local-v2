@@ -92,6 +92,10 @@ export class ChatArea {
     // (which restarts every bubble's fade-in animation → visible flicker).
     this._streamTextEl = null;
     this._streamFrame = null;
+    this._targetFieldKey = '';
+    this._targetBarEl = null;
+    this._targetSelectEl = null;
+    this._refHintEl = null;
   }
 
   // ────────────────────────────────────────────────────────────────
@@ -100,6 +104,7 @@ export class ChatArea {
 
   async render() {
     this._setupEventListeners();
+    this._renderTargetBar();
     this._subscribeToStore();
     this._updateInputState();
   }
@@ -121,6 +126,49 @@ export class ChatArea {
       }
     };
     this.input.addEventListener('keydown', this._boundKeydown);
+
+    // Auto-grow textarea height
+    this._boundInput = () => {
+      if (this.input.tagName === 'TEXTAREA') {
+        this.input.style.height = 'auto';
+        this.input.style.height = Math.min(110, this.input.scrollHeight) + 'px';
+      }
+    };
+    this.input.addEventListener('input', this._boundInput);
+
+    // Clear chat button
+    this._clearBtn = document.getElementById('btnClearChat');
+    this._boundClear = () => {
+      if (store.state.loading) return;
+      if (!store.state.chatMessages || store.state.chatMessages.length === 0) {
+        store.toast('info', '当前暂无对话记录');
+        return;
+      }
+      const overlay = document.createElement('div');
+      overlay.className = 'pm-modal-overlay';
+      overlay.innerHTML = `
+        <div class="pm-confirm-dialog">
+          <div class="pm-confirm-title">确认清空对话</div>
+          <div class="pm-confirm-text">确定要清空当前 AI 对话记录吗？<br/>此操作无法恢复。</div>
+          <div class="pm-confirm-actions">
+            <button type="button" class="pm-btn pm-btn-cancel" id="confirmCancel">取消</button>
+            <button type="button" class="pm-btn pm-btn-danger" id="confirmDelete">清空</button>
+          </div>
+        </div>
+      `;
+      const close = () => overlay.remove();
+      overlay.querySelector('#confirmCancel').addEventListener('click', close);
+      overlay.addEventListener('click', (e) => {
+        if (e.target === overlay) close();
+      });
+      overlay.querySelector('#confirmDelete').addEventListener('click', () => {
+        close();
+        store.setState({ chatMessages: [] });
+        store.toast('info', '已清空对话记录');
+      });
+      document.getElementById('modalContainer').appendChild(overlay);
+    };
+    this._clearBtn?.addEventListener('click', this._boundClear);
   }
 
   // ────────────────────────────────────────────────────────────────
@@ -137,6 +185,89 @@ export class ChatArea {
     this._unsub.push(
       store.subscribe('currentDisease', () => this._updateInputState()),
     );
+    this._unsub.push(
+      store.subscribe('activeType', () => this._updateTargetBar()),
+    );
+    this._unsub.push(
+      store.subscribe('recordRegistry', () => this._updateTargetBar()),
+    );
+    this._unsub.push(
+      store.subscribe('contextSelection', () => this._updateRefHint()),
+    );
+  }
+
+  /** Render the single-field chat target selector above the chat input (firstCourse only). */
+  _renderTargetBar() {
+    const inputArea = this.input?.parentElement;
+    if (!inputArea || !inputArea.parentElement) return;
+    if (this._targetBarEl) {
+      this._updateTargetBar();
+      return;
+    }
+
+    const bar = document.createElement('div');
+    bar.className = 'chat-target-bar';
+    bar.id = 'chatTargetBar';
+    bar.hidden = true;
+    bar.innerHTML = `
+      <label for="chatTargetField">修改目标：</label>
+      <select id="chatTargetField"></select>
+      <span class="chat-ref-hint" id="chatRefHint"></span>
+    `;
+    inputArea.parentElement.insertBefore(bar, inputArea);
+
+    this._targetBarEl = bar;
+    this._targetSelectEl = bar.querySelector('#chatTargetField');
+    this._refHintEl = bar.querySelector('#chatRefHint');
+
+    this._targetSelectEl.addEventListener('change', () => {
+      this._targetFieldKey = this._targetSelectEl.value || '';
+    });
+
+    this._updateTargetBar();
+  }
+
+  _updateTargetBar() {
+    if (!this._targetBarEl || !this._targetSelectEl) return;
+    const activeType = store.state.activeType || 'firstCourse';
+    const typeConfig = store.getTypeConfig(activeType);
+    if (!typeConfig || typeConfig.enabled === false) {
+      this._targetBarEl.hidden = true;
+      this._targetFieldKey = '';
+      return;
+    }
+
+    const fields = (typeConfig.fields || []).filter(
+      (f) => f.enabled !== false && !/(signed|signature)$/i.test(f.key),
+    );
+    const prev = this._targetFieldKey;
+    this._targetSelectEl.innerHTML = [
+      '<option value="">全部字段（自由对话）</option>',
+      ...fields.map((f) => `<option value="${f.key}">${f.label}</option>`),
+    ].join('');
+    if (prev && fields.some((f) => f.key === prev)) {
+      this._targetSelectEl.value = prev;
+    } else {
+      this._targetFieldKey = '';
+      this._targetSelectEl.value = '';
+    }
+    this._targetBarEl.hidden = false;
+    this._updateRefHint();
+  }
+
+  _updateRefHint() {
+    if (!this._refHintEl) return;
+    const activeType = store.state.activeType || 'firstCourse';
+    const ownCount = store.getSelectedContextFields(activeType).length;
+    const crossCount = store.getCrossTabSelectedCount(activeType);
+    if (ownCount === 0 && crossCount === 0) {
+      this._refHintEl.textContent = '未勾选参考字段';
+    } else {
+      const parts = [];
+      if (ownCount > 0) parts.push(`本页 ${ownCount} 项`);
+      if (crossCount > 0) parts.push(`跨标签 ${crossCount} 项`);
+      this._refHintEl.textContent = `参考：${parts.join(' · ')}`;
+    }
   }
 
   // ────────────────────────────────────────────────────────────────
@@ -199,6 +330,7 @@ export class ChatArea {
     };
     store.setState({ chatMessages: [...store.state.chatMessages, userMsg] });
     this.input.value = '';
+    if (this.input.tagName === 'TEXTAREA') this.input.style.height = 'auto';
 
     // 2. Create placeholder AI message for streaming
     const aiMsg = {
@@ -218,7 +350,8 @@ export class ChatArea {
     //    prompt) so the system prefix stays byte-identical between turns
     //    and Ollama can reuse its KV cache — this is the main first-token
     //    latency win for local models.
-    await this._attachSystemContext(apiMessages, text);
+    const lockedField = this._targetFieldKey || '';
+    await this._attachSystemContext(apiMessages, text, lockedField);
 
     let raw = '';
     try {
@@ -243,7 +376,7 @@ export class ChatArea {
 
         const update = this._parseEmrUpdate(fullContent);
         if (update.parsed && store.state.currentDisease) {
-          const applied = this._applyEmrUpdate(update.parsed);
+          const applied = this._applyEmrUpdate(update.parsed, lockedField);
           last.content = update.cleaned
             || (applied ? this._describeUpdate(update.parsed) : fullContent);
         } else {
@@ -301,7 +434,7 @@ export class ChatArea {
    *    real patient context.
    *  - Never repeat the whole record in the reply: JSON carries the fields.
    */
-  async _attachSystemContext(apiMessages, userText = '') {
+  async _attachSystemContext(apiMessages, userText = '', lockedField = '') {
     const disease = store.state.currentDisease;
     if (!disease) return;
 
@@ -310,12 +443,29 @@ export class ChatArea {
     if (!typeConfig) return;
 
     const patientInfo = getPatientInfo();
-    const contextData = store.buildContextData(activeType, { includeCurrent: true });
+    const contextData = store.buildSelectedContextData(activeType);
     const ownKey = typeConfig.storeKey;
-    const ownData = ownKey ? contextData[ownKey] : null;
-    const hasContent = !!(ownData && Object.keys(ownData).length > 0);
+    const rawOwn = ownKey ? store._sanitizeContextData(store.state[ownKey]) : null;
+    const hasContent = !!(rawOwn && Object.keys(rawOwn).length > 0);
     const message = userText.trim();
-    const writeMode = FULL_RECORD_RE.test(message) || (!hasContent && !QUESTION_RE.test(message));
+    const writeMode = lockedField
+      ? false
+      : (FULL_RECORD_RE.test(message) || (!hasContent && !QUESTION_RE.test(message)));
+
+    // In edit/locked-field mode, only inject checked reference fields (plus the
+    // locked target field itself) from the current record to keep prefill minimal.
+    if (!writeMode && ownKey && rawOwn) {
+      const checked = new Set(store.getSelectedContextFields(activeType));
+      const filteredOwn = {};
+      for (const [k, v] of Object.entries(rawOwn)) {
+        if (k === lockedField || checked.has(k)) {
+          filteredOwn[k] = v;
+        }
+      }
+      if (Object.keys(filteredOwn).length > 0) {
+        contextData[ownKey] = filteredOwn;
+      }
+    }
 
     let systemPrompt = '';
     let userHint = '';
@@ -339,7 +489,7 @@ export class ChatArea {
     if (writeMode && systemPrompt) {
       systemPrompt += '\n\n如果医生只是提问，而不是提供病情资料或要求书写病历，就正常回答，不要输出 JSON。';
     } else {
-      systemPrompt = this._buildChatSystemPrompt(typeConfig, disease, patientInfo, writeMode, rolePrompt);
+      systemPrompt = this._buildChatSystemPrompt(typeConfig, disease, patientInfo, writeMode, rolePrompt, lockedField);
     }
 
     apiMessages.unshift({ role: 'system', content: systemPrompt });
@@ -353,13 +503,22 @@ export class ChatArea {
       if (block) parts.push(block.trimEnd());
     }
     if (writeMode && userHint) parts.push(userHint.trim());
+    const recordDateTime = String(store.getRecordDateTime(activeType) || '').trim();
+    if (recordDateTime) {
+      parts.push(`记录日期时间：${recordDateTime}（若涉及日期或时间，请优先使用此时间，严禁另外编造日期）`);
+    }
     if (userText.trim()) {
       parts.push(writeMode ? `医生提供的信息：${userText.trim()}` : userText.trim());
     }
+    const lockedLabel = lockedField
+      ? ((typeConfig.fields || []).find((f) => f.key === lockedField)?.label || lockedField)
+      : '';
     parts.push(
-      writeMode
-        ? '【本次任务】请输出完整病历 JSON，包含全部字段。'
-        : '【本次任务】如需修改病历，只输出被修改字段的 JSON（英文键）。',
+      lockedField
+        ? `【本次任务】只修改「${lockedLabel}」（JSON 键：${lockedField}），禁止输出其他字段。`
+        : writeMode
+          ? '【本次任务】请输出完整病历 JSON，包含全部字段。'
+          : '【本次任务】如需修改病历，只输出被修改字段的 JSON（英文键）。',
     );
 
     for (let i = apiMessages.length - 1; i >= 0; i--) {
@@ -379,10 +538,13 @@ export class ChatArea {
    * @param {string} [rolePrompt] - role text from the active PromptEditor
    *        template, so customised roles also apply to chat edits.
    */
-  _buildChatSystemPrompt(typeConfig, disease, patientInfo, writeMode, rolePrompt = '') {
-    const fields = (typeConfig?.fields || []).filter(
+  _buildChatSystemPrompt(typeConfig, disease, patientInfo, writeMode, rolePrompt = '', lockedField = '') {
+    let fields = (typeConfig?.fields || []).filter(
       (f) => f.enabled !== false && !/(signed|signature)$/i.test(f.key),
     );
+    if (lockedField) {
+      fields = fields.filter((f) => f.key === lockedField);
+    }
     const fieldMap = {};
     for (const f of fields) {
       fieldMap[f.key] = f.description ? `${f.label}：${f.description}` : f.label;
@@ -407,7 +569,9 @@ export class ChatArea {
       '2. 回复末尾必须输出一个 ```json 代码块：键使用上面的英文键，值必须是字符串（换行写成 \\n），不要用数组或嵌套对象。',
       '3. 不要用中文名作为 JSON 键，不要在 JSON 之外重复病历正文。',
     );
-    if (writeMode) {
+    if (lockedField) {
+      lines.push(`4. 本次仅修改「${fields[0]?.label || lockedField}」（键：${lockedField}），禁止输出其他字段。`);
+    } else if (writeMode) {
       lines.push('4. 用户提供了病情资料或要求书写病历时，输出全部字段，且每段内容要完整具体，不要只写一句概括。');
     } else {
       lines.push(
@@ -459,7 +623,7 @@ export class ChatArea {
    * Route parsed fields to the active type's store slot.
    * @returns {boolean} true when at least one known field was applied
    */
-  _applyEmrUpdate(parsed) {
+  _applyEmrUpdate(parsed, lockedField = '') {
     const activeType = store.state.activeType || 'firstCourse';
     const typeConfig = store.getTypeConfig(activeType);
     const enabledKeys = new Set(
@@ -467,6 +631,7 @@ export class ChatArea {
     );
     const filtered = {};
     for (const [k, v] of Object.entries(parsed)) {
+      if (lockedField && k !== lockedField) continue;
       if (enabledKeys.size === 0 || enabledKeys.has(k)) filtered[k] = v;
     }
     if (Object.keys(filtered).length === 0) return false;
@@ -609,6 +774,12 @@ export class ChatArea {
     }
     if (this._boundKeydown) {
       this.input.removeEventListener('keydown', this._boundKeydown);
+    }
+    if (this._boundInput) {
+      this.input.removeEventListener('input', this._boundInput);
+    }
+    if (this._clearBtn && this._boundClear) {
+      this._clearBtn.removeEventListener('click', this._boundClear);
     }
 
     if (this._abortController) {

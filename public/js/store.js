@@ -29,6 +29,7 @@ class Store {
       records: [],            // EMRRecord[] (loaded from DB)
       searchQuery: '',        // disease search filter
       sidebarCollapsed: false,
+      chatCollapsed: false,
       activeTab: 'firstCourse', // DEPRECATED: kept for backward compat, use activeType instead
       toastMessage: null,     // { type: 'success'|'error'|'info', text }
 
@@ -38,6 +39,8 @@ class Store {
       activeType: 'firstCourse',         // current type ID within active category
       currentRecordId: null,             // ID of the record being edited (null = new)
       lastGenerationStats: null,         // { typeId, ...stats } for the last generation
+      contextSelection: {},              // { [typeId]: string[] } checked field keys for prompt context
+      recordDates: {},                   // { [typeId]: string } custom date/time per record type
 
       // ─── Disease catalog state ───
       diseaseCategories: null, // Array of category objects from /api/diseases, null until loaded
@@ -111,11 +114,14 @@ class Store {
       error: null,
       searchQuery: '',
       sidebarCollapsed: false,
+      chatCollapsed: false,
       toastMessage: null,
       activeCategory: 'clinicalRecords',
       activeType: 'firstCourse',
       currentRecordId: null,
       lastGenerationStats: null,
+      contextSelection: {},
+      recordDates: {},
       ...keep,
     };
     this._notify(Object.keys(this._state), prevState);
@@ -145,8 +151,8 @@ class Store {
         'nursingAssessmentData', 'nursingPlanData', 'nursingRecordSheetData',
       ].forEach(k => { slots[k] = null; });
     }
-    this._state = { ...this._state, ...slots, currentRecordId: null, lastGenerationStats: null };
-    this._notify([...Object.keys(slots), 'currentRecordId', 'lastGenerationStats'], prevState);
+    this._state = { ...this._state, ...slots, currentRecordId: null, lastGenerationStats: null, contextSelection: {}, recordDates: {} };
+    this._notify([...Object.keys(slots), 'currentRecordId', 'lastGenerationStats', 'contextSelection', 'recordDates'], prevState);
   }
 
   /**
@@ -252,6 +258,83 @@ class Store {
       }
       this.setState({ [typeConfig.storeKey]: data });
     }
+  }
+
+  /** Get checked reference field keys for a record type. */
+  getSelectedContextFields(typeId = this._state.activeType) {
+    const map = this._state.contextSelection || {};
+    return Array.isArray(map[typeId]) ? map[typeId] : [];
+  }
+
+  /** Toggle a field key in the type's reference context selection. */
+  toggleContextField(typeId, fieldKey) {
+    const map = this._state.contextSelection || {};
+    const prev = Array.isArray(map[typeId]) ? map[typeId] : [];
+    const next = prev.includes(fieldKey)
+      ? prev.filter(k => k !== fieldKey)
+      : [...prev, fieldKey];
+    this.setState({ contextSelection: { ...map, [typeId]: next } });
+  }
+
+  /** Replace the checked reference field keys for a record type. */
+  setSelectedContextFields(typeId, keys) {
+    const map = this._state.contextSelection || {};
+    this.setState({ contextSelection: { ...map, [typeId]: [...keys] } });
+  }
+
+  /**
+   * Collect ONLY user-checked non-empty fields across all other record types,
+   * keyed by each type's storeKey. Replaces fixed contextDependencies chains.
+   */
+  buildSelectedContextData(excludeTypeId = this._state.activeType) {
+    const context = {};
+    const reg = this._state.recordRegistry;
+    if (!reg || !Array.isArray(reg.categories)) return context;
+
+    for (const cat of reg.categories) {
+      for (const t of cat.types || []) {
+        if (!t.storeKey || t.id === excludeTypeId) continue;
+        const selectedKeys = this.getSelectedContextFields(t.id);
+        if (selectedKeys.length === 0) continue;
+        const raw = this._state[t.storeKey];
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+        const picked = {};
+        for (const key of selectedKeys) {
+          if (key.startsWith('_')) continue;
+          const val = raw[key];
+          if (val !== undefined && val !== null && val !== '') {
+            picked[key] = val;
+          }
+        }
+        if (Object.keys(picked).length > 0) {
+          context[t.storeKey] = picked;
+        }
+      }
+    }
+    return context;
+  }
+
+  /** Count checked fields in other tabs (excluding excludeTypeId). */
+  getCrossTabSelectedCount(excludeTypeId = this._state.activeType) {
+    const map = this._state.contextSelection || {};
+    let total = 0;
+    for (const [tid, keys] of Object.entries(map)) {
+      if (tid === excludeTypeId || !Array.isArray(keys)) continue;
+      total += keys.length;
+    }
+    return total;
+  }
+
+  /** Get custom record date/time string for a record type. */
+  getRecordDateTime(typeId = this._state.activeType) {
+    const map = this._state.recordDates || {};
+    return map[typeId] || '';
+  }
+
+  /** Set custom record date/time string for a record type. */
+  setRecordDateTime(typeId, value) {
+    const map = this._state.recordDates || {};
+    this.setState({ recordDates: { ...map, [typeId]: value || '' } });
   }
 
   /**

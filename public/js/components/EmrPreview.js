@@ -12,6 +12,7 @@ import { db } from '../db.js';
 import * as api from '../services/api.js';
 import { formatGenerationStats } from '../utils/stats.js';
 import { getPatientInfo } from '../utils/patient.js';
+import { icon } from '../utils/icons.js';
 
 function _normalizeValue(v) {
   if (v == null) return '';
@@ -28,23 +29,144 @@ function _normalizeValue(v) {
 }
 
 function _createCopyBtn(value) {
-  const COPY_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>';
-  const CHECK_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6L9 17l-5-5"/></svg>';
+  const COPY_SVG = icon('copy', 13);
+  const CHECK_SVG = icon('check', 13);
   const btn = document.createElement('button');
+  btn.type = 'button';
   btn.className = 'copy-btn';
-  btn.innerHTML = COPY_SVG;
+  btn.innerHTML = `${COPY_SVG}<span>复制</span>`;
   btn.title = '复制';
   btn.addEventListener('click', (e) => {
     e.stopPropagation();
     navigator.clipboard.writeText(value).then(() => {
-      btn.innerHTML = CHECK_SVG;
+      btn.innerHTML = `${CHECK_SVG}<span>已复制</span>`;
       btn.classList.add('copied');
-      setTimeout(() => { btn.innerHTML = COPY_SVG; btn.classList.remove('copied'); }, 2000);
+      setTimeout(() => { btn.innerHTML = `${COPY_SVG}<span>复制</span>`; btn.classList.remove('copied'); }, 2000);
     }).catch(() => {
       store.toast('error', '复制失败');
     });
   });
   return btn;
+}
+
+const STAFF_TITLES = [
+  '住院医师',
+  '主治医师',
+  '副主任医师',
+  '主任医师',
+  '护士',
+  '护士长',
+];
+const STAFF_TITLE_MATCH_ORDER = ['副主任医师', '主任医师', '主治医师', '住院医师', '护士长', '护士'];
+const STAFF_MODERATOR_KEYS = new Set([
+  'discussionModerator',
+  'difficultModerator',
+  'deathDiscussionModerator',
+]);
+const STAFF_MULTI_KEYS = new Set([
+  'discussionParticipants',
+  'difficultParticipants',
+  'deathDiscussionParticipants',
+]);
+const STAFF_FIELD_KEYS = new Set([
+  ...STAFF_MODERATOR_KEYS,
+  ...STAFF_MULTI_KEYS,
+]);
+
+function _parseStaffItem(raw) {
+  let s = String(raw || '').trim();
+  if (!s) return { name: '', title: '' };
+  s = s.replace(/^主持人[：:]\s*/, '').trim();
+
+  // Match "姓名（职称）" or "姓名(职称)"
+  const parenMatch = s.match(/^(.*?)\s*[（(]([^）)]+)[）)]\s*$/);
+  if (parenMatch) {
+    const possibleTitle = parenMatch[2].trim();
+    if (STAFF_TITLES.includes(possibleTitle)) {
+      return { name: parenMatch[1].trim(), title: possibleTitle };
+    }
+  }
+
+  // Match trailing title like "张三副主任医师" or "张三 副主任医师"
+  for (const t of STAFF_TITLE_MATCH_ORDER) {
+    if (s.endsWith(t)) {
+      const name = s.slice(0, s.length - t.length).replace(/[\s(（]+$/, '').trim();
+      return { name, title: t };
+    }
+  }
+
+  return { name: s, title: '' };
+}
+
+function _parseStaffList(rawText, isMultiple) {
+  const text = String(rawText || '').trim();
+  if (!text) return [{ name: '', title: '' }];
+  const parts = isMultiple
+    ? text.split(/[、，,\n;；]+/).map(s => s.trim()).filter(Boolean)
+    : [text];
+  if (parts.length === 0) return [{ name: '', title: '' }];
+  return parts.map(_parseStaffItem);
+}
+
+function _serializeStaffList(rows) {
+  return rows
+    .map(({ name, title }) => {
+      const n = (name || '').trim();
+      const t = (title || '').trim();
+      if (!n && !t) return '';
+      if (n && t) return `${n}（${t}）`;
+      return n || t;
+    })
+    .filter(Boolean)
+    .join('、');
+}
+
+function _escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function _confirmDelete(title, messageHtml) {
+  return new Promise((resolve) => {
+    const overlay = document.createElement('div');
+    overlay.className = 'pm-modal-overlay';
+    overlay.innerHTML = `
+      <div class="pm-confirm-dialog">
+        <div class="pm-confirm-title">${_escapeHtml(title)}</div>
+        <div class="pm-confirm-text">${messageHtml}</div>
+        <div class="pm-confirm-actions">
+          <button type="button" class="pm-btn pm-btn-cancel" id="confirmCancel">取消</button>
+          <button type="button" class="pm-btn pm-btn-danger" id="confirmDelete">删除</button>
+        </div>
+      </div>
+    `;
+    const finish = (ok) => {
+      overlay.remove();
+      resolve(ok);
+    };
+    overlay.querySelector('#confirmCancel').addEventListener('click', () => finish(false));
+    overlay.querySelector('#confirmDelete').addEventListener('click', () => finish(true));
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) finish(false);
+    });
+    document.getElementById('modalContainer').appendChild(overlay);
+  });
+}
+
+function _formatDateTimeCN(d) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}年${pad(d.getMonth() + 1)}月${pad(d.getDate())}日 ${pad(d.getHours())}时${pad(d.getMinutes())}分`;
+}
+
+function _toDatetimeLocalValue(str) {
+  if (!str) return '';
+  const m = String(str).match(/(\d{4})\D+(\d{1,2})\D+(\d{1,2})\D+(\d{1,2})\D+(\d{1,2})/);
+  if (!m) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${m[1]}-${pad(m[2])}-${pad(m[3])}T${pad(m[4])}:${pad(m[5])}`;
 }
 
 export class EmrPreview {
@@ -53,6 +175,11 @@ export class EmrPreview {
     this._unsub = [];
     this._dataUnsub = null;  // subscription for the active type's storeKey
     this._progressEl = null; // toolbar progress pill, updated in place
+    this._refBarEl = null;   // dynamic summary bar of checked reference fields
+    this._dateTextEl = null;
+    this._datePickerEl = null;
+    this._staffEditMode = new Set();
+    this._staffConfirmedEmpty = new Set();
   }
 
   render() {
@@ -82,6 +209,8 @@ export class EmrPreview {
       this._resubscribeDataKey();
       this._renderActiveType();
     }));
+    this._unsub.push(store.subscribe('contextSelection', () => this._syncRefCheckboxes()));
+    this._unsub.push(store.subscribe('recordDates', () => this._syncDateBar()));
     // Initial subscription for whichever type is active at boot
     this._resubscribeDataKey();
   }
@@ -118,33 +247,126 @@ export class EmrPreview {
 
     container.innerHTML = '';
 
+    // Sticky header (toolbar + inline date/time + dynamic selected-reference bar)
+    const stickyHeader = document.createElement('div');
+    stickyHeader.className = 'emr-sticky-header';
+
     // Toolbar
     const toolbar = document.createElement('div');
     toolbar.className = 'emr-toolbar';
     toolbar.innerHTML = `
-      <button class="btn-primary" data-action="regenerate">🔄 重新生成</button>
-      <button data-action="save">💾 保存病史</button>
-      <button data-action="saveAs">📋 另存为新病史</button>
-      <button data-action="history">📋 查看历史</button>
-      <button data-action="export">📄 导出 MD</button>
+      <button class="btn-primary" data-action="regenerate">${icon('refresh', 14)}<span>重新生成</span></button>
+      <button data-action="save">${icon('save', 14)}<span>保存</span></button>
+      <button data-action="saveAs"><span>另存为</span></button>
+      <button data-action="history">${icon('history', 14)}<span>历史</span></button>
+      <button data-action="templates" title="另存整份为模板或套用已保存模板">${icon('bookmark', 14)}<span>模板</span></button>
+      <div class="dropdown" id="emrExportDropdown">
+        <button type="button" data-action="toggleExport">${icon('download', 14)}<span>导出 ▾</span></button>
+        <div class="dropdown-menu">
+          <button type="button" class="dropdown-item" data-action="printPdf">打印 / 导出 PDF</button>
+          <button type="button" class="dropdown-item" data-action="export">导出 Markdown</button>
+        </div>
+      </div>
+      <div class="emr-datetime-bar">
+        ${icon('calendar', 13)}
+        <input type="text" id="emrDateText" class="emr-date-text" placeholder="记录时间（可手输或右侧选择）" />
+        <input type="datetime-local" id="emrDatePicker" class="emr-date-picker" title="选择精确到年月日几时几分" />
+        <button type="button" class="emr-date-btn" data-dt-action="now" title="填入当前时间">此刻</button>
+        <button type="button" class="emr-date-btn" data-dt-action="clear" title="清空记录时间">✕</button>
+      </div>
       <span class="emr-generating" hidden></span>
     `;
     this._progressEl = toolbar.querySelector('.emr-generating');
-    container.appendChild(toolbar);
+    stickyHeader.appendChild(toolbar);
+
+    // Dynamic selected-reference bar (shows checked items across all tabs)
+    const refBar = document.createElement('div');
+    refBar.className = 'emr-ref-bar';
+    refBar.id = 'emrRefBar';
+    this._refBarEl = refBar;
+    stickyHeader.appendChild(refBar);
+
+    const currentDT = store.getRecordDateTime(activeType);
+    const dateTextEl = toolbar.querySelector('#emrDateText');
+    const datePickerEl = toolbar.querySelector('#emrDatePicker');
+    this._dateTextEl = dateTextEl;
+    this._datePickerEl = datePickerEl;
+    dateTextEl.value = currentDT;
+    datePickerEl.value = _toDatetimeLocalValue(currentDT);
+
+    dateTextEl.addEventListener('input', () => {
+      store.setRecordDateTime(activeType, dateTextEl.value);
+      datePickerEl.value = _toDatetimeLocalValue(dateTextEl.value);
+    });
+    datePickerEl.addEventListener('change', () => {
+      if (!datePickerEl.value) return;
+      const d = new Date(datePickerEl.value);
+      if (!Number.isNaN(d.getTime())) {
+        const formatted = _formatDateTimeCN(d);
+        dateTextEl.value = formatted;
+        store.setRecordDateTime(activeType, formatted);
+      }
+    });
+    toolbar.querySelector('[data-dt-action="now"]').addEventListener('click', () => {
+      const now = new Date();
+      const formatted = _formatDateTimeCN(now);
+      dateTextEl.value = formatted;
+      datePickerEl.value = _toDatetimeLocalValue(formatted);
+      store.setRecordDateTime(activeType, formatted);
+    });
+    toolbar.querySelector('[data-dt-action="clear"]').addEventListener('click', () => {
+      dateTextEl.value = '';
+      datePickerEl.value = '';
+      store.setRecordDateTime(activeType, '');
+    });
+
+    container.appendChild(stickyHeader);
+    this._renderRefBar();
 
     toolbar.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-action]');
       if (!btn) return;
       const action = btn.dataset.action;
+      if (action === 'toggleExport') {
+        e.stopPropagation();
+        const dd = toolbar.querySelector('#emrExportDropdown');
+        dd?.classList.toggle('open');
+        return;
+      }
+      toolbar.querySelector('#emrExportDropdown')?.classList.remove('open');
       if (action === 'regenerate') this._regenerate();
       else if (action === 'save') this._saveRecord();
       else if (action === 'saveAs') this._saveAsNew();
       else if (action === 'history') this._showHistory();
+      else if (action === 'templates') this._showTypeTemplateModal();
+      else if (action === 'printPdf') window.printEmrWithHeader?.();
       else if (action === 'export') this._exportMarkdown();
     });
 
-    // Keep the existing fields on screen while generating — no overlay swap.
-    // `loading` is intentionally unused here (see _subscribe).
+    // Paper scroll area + centered white sheet
+    const paperScroll = document.createElement('div');
+    paperScroll.className = 'emr-paper-scroll';
+    const paperSheet = document.createElement('div');
+    paperSheet.className = 'emr-paper-sheet';
+
+    const titleRow = document.createElement('div');
+    titleRow.className = 'emr-paper-title-row';
+    const titleEl = document.createElement('div');
+    titleEl.className = 'emr-paper-title';
+    titleEl.textContent = typeConfig.label;
+    titleRow.appendChild(titleEl);
+
+    const lastStats = store.state.lastGenerationStats;
+    if (lastStats && lastStats.typeId === activeType) {
+      const statsText = formatGenerationStats(lastStats);
+      if (statsText) {
+        const statsBadge = document.createElement('div');
+        statsBadge.className = 'emr-paper-stats';
+        statsBadge.textContent = statsText;
+        titleRow.appendChild(statsBadge);
+      }
+    }
+    paperSheet.appendChild(titleRow);
 
     // Render fields from registry
     const content = document.createElement('div');
@@ -154,68 +376,387 @@ export class EmrPreview {
     if (!data && disease) {
       const hint = document.createElement('div');
       hint.className = 'emr-hint';
-      hint.innerHTML = `📋 点击上方「🔄 重新生成」按钮生成${typeConfig.label}内容`;
+      hint.textContent = `点击上方「重新生成」生成${typeConfig.label}，或点击任意字段右侧「单独生成」`;
       content.appendChild(hint);
     }
 
     const fields = typeConfig.fields || [];
+    const selectedSet = new Set(store.getSelectedContextFields(activeType));
     for (const field of fields) {
       if (field.enabled === false) continue;
       const value = data ? _normalizeValue(data[field.key]) : '';
+      const isChecked = selectedSet.has(field.key);
 
       const section = document.createElement('div');
-      section.className = 'emr-section';
+      section.className = 'emr-section' + (isChecked ? ' is-checked' : '');
       section.dataset.field = field.key;
 
       const labelDiv = document.createElement('div');
       labelDiv.className = 'label';
-      labelDiv.textContent = field.label;
-      labelDiv.appendChild(_createCopyBtn(value));
+      const labelText = document.createElement('span');
+      labelText.className = 'label-text';
+      labelText.textContent = field.label;
+      labelDiv.appendChild(labelText);
+
+      const toolsDiv = document.createElement('div');
+      toolsDiv.className = 'field-tools';
+
+      const refLabel = document.createElement('label');
+      refLabel.className = 'field-ref-toggle';
+      refLabel.title = '勾选后，单字段生成或AI对话时会将此项内容加入提示词';
+      const refCb = document.createElement('input');
+      refCb.type = 'checkbox';
+      refCb.className = 'field-ref-checkbox';
+      refCb.dataset.field = field.key;
+      refCb.checked = isChecked;
+      refCb.addEventListener('click', (e) => e.stopPropagation());
+      refCb.addEventListener('change', () => {
+        store.toggleContextField(activeType, field.key);
+      });
+      refLabel.appendChild(refCb);
+      refLabel.appendChild(document.createTextNode(' 参考'));
+      toolsDiv.appendChild(refLabel);
+
+      const genBtn = document.createElement('button');
+      genBtn.type = 'button';
+      genBtn.className = 'field-gen-btn';
+      genBtn.innerHTML = `${icon('sparkles', 12)}<span>单独生成</span>`;
+      genBtn.title = `仅生成「${field.label}」`;
+      genBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this._regenerateField(field.key, field.label);
+      });
+      toolsDiv.appendChild(genBtn);
+
+      const tplBtn = document.createElement('button');
+      tplBtn.type = 'button';
+      tplBtn.className = 'field-gen-btn field-tpl-btn';
+      tplBtn.innerHTML = `${icon('bookmark', 12)}<span>模板</span>`;
+      tplBtn.title = `将「${field.label}」存为模板或套用已有模板`;
+      tplBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this._showFieldTemplateModal(field.key, field.label);
+      });
+      toolsDiv.appendChild(tplBtn);
+
+      const isStaffField = STAFF_FIELD_KEYS.has(field.key);
+      const showStaffEditor = isStaffField && (
+        this._staffEditMode.has(field.key) || (!value && !this._staffConfirmedEmpty.has(field.key))
+      );
+
+      if (isStaffField && !showStaffEditor) {
+        const staffEditBtn = document.createElement('button');
+        staffEditBtn.type = 'button';
+        staffEditBtn.className = 'field-gen-btn field-staff-edit-btn';
+        staffEditBtn.textContent = '编辑人员';
+        staffEditBtn.title = '打开姓名与职称选择框';
+        staffEditBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this._staffConfirmedEmpty.delete(field.key);
+          this._staffEditMode.add(field.key);
+          this._renderActiveType();
+        });
+        toolsDiv.appendChild(staffEditBtn);
+      }
+
+      toolsDiv.appendChild(_createCopyBtn(value));
+      labelDiv.appendChild(toolsDiv);
       section.appendChild(labelDiv);
 
-      const valueDiv = document.createElement('div');
-      valueDiv.className = 'value';
-      valueDiv.contentEditable = 'true';
-      valueDiv.textContent = value;
-      if (!data) {
-        valueDiv.classList.add('value-empty');
-      }
-      valueDiv.addEventListener('blur', () => {
-        const newValue = valueDiv.textContent || '';
-        const current = store.getActiveTypeData() || {};
-        if (current[field.key] !== newValue) {
-          store.setTypeData(activeType, { ...current, [field.key]: newValue });
+      if (showStaffEditor) {
+        section.appendChild(this._createStaffEditor(field, value, activeType));
+      } else {
+        const valueDiv = document.createElement('div');
+        valueDiv.className = 'value';
+        valueDiv.contentEditable = 'true';
+        valueDiv.textContent = value;
+        if (!data) {
+          valueDiv.classList.add('value-empty');
         }
-      });
-      valueDiv.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-          e.preventDefault();
-          valueDiv.blur();
-        }
-      });
+        valueDiv.addEventListener('blur', () => {
+          const newValue = valueDiv.textContent || '';
+          const current = store.getActiveTypeData() || {};
+          if (current[field.key] !== newValue) {
+            store.setTypeData(activeType, { ...current, [field.key]: newValue });
+          }
+        });
+        valueDiv.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            valueDiv.blur();
+          }
+        });
 
-      section.appendChild(valueDiv);
+        section.appendChild(valueDiv);
+      }
       content.appendChild(section);
     }
 
-    // Generation stats (Ollama only; cleared on history load/type switch)
-    const lastStats = store.state.lastGenerationStats;
-    if (lastStats && lastStats.typeId === activeType) {
-      const statsText = formatGenerationStats(lastStats);
-      if (statsText) {
-        const statsEl = document.createElement('div');
-        statsEl.className = 'emr-stats';
-        statsEl.textContent = `本次生成：${statsText}`;
-        content.appendChild(statsEl);
+    paperSheet.appendChild(content);
+    paperScroll.appendChild(paperSheet);
+    container.appendChild(paperScroll);
+  }
+
+  /**
+   * Render structured staff editor (custom name input + title dropdown)
+   * for 主持人 (single) and 参加人员 (multi-row).
+   */
+  _createStaffEditor(field, value, activeType) {
+    const isMultiple = STAFF_MULTI_KEYS.has(field.key);
+    const wrapper = document.createElement('div');
+    wrapper.className = 'staff-editor';
+
+    const listEl = document.createElement('div');
+    listEl.className = 'staff-list';
+    wrapper.appendChild(listEl);
+
+    const readSerialized = () => {
+      const rows = Array.from(listEl.querySelectorAll('.staff-row')).map((row) => ({
+        name: row.querySelector('.staff-name-input')?.value || '',
+        title: row.querySelector('.staff-title-select')?.value || '',
+      }));
+      return _serializeStaffList(rows);
+    };
+
+    const commit = () => {
+      this._staffEditMode.add(field.key);
+      const serialized = readSerialized();
+      const current = store.getActiveTypeData() || {};
+      if ((current[field.key] || '') !== serialized) {
+        store.setTypeData(activeType, { ...current, [field.key]: serialized });
       }
+    };
+
+    const appendRow = (item = { name: '', title: '' }) => {
+      const row = document.createElement('div');
+      row.className = 'staff-row';
+
+      const nameInput = document.createElement('input');
+      nameInput.type = 'text';
+      nameInput.className = 'staff-name-input';
+      nameInput.placeholder = isMultiple ? '输入姓名' : '输入主持人姓名';
+      nameInput.value = item.name || '';
+      nameInput.addEventListener('blur', commit);
+      nameInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          nameInput.blur();
+        }
+      });
+
+      const titleSelect = document.createElement('select');
+      titleSelect.className = 'staff-title-select';
+      const placeholderOpt = document.createElement('option');
+      placeholderOpt.value = '';
+      placeholderOpt.textContent = '选择职称';
+      titleSelect.appendChild(placeholderOpt);
+      for (const title of STAFF_TITLES) {
+        const opt = document.createElement('option');
+        opt.value = title;
+        opt.textContent = title;
+        if (item.title === title) opt.selected = true;
+        titleSelect.appendChild(opt);
+      }
+      titleSelect.addEventListener('change', commit);
+
+      row.appendChild(nameInput);
+      row.appendChild(titleSelect);
+
+      if (isMultiple) {
+        const rmBtn = document.createElement('button');
+        rmBtn.type = 'button';
+        rmBtn.className = 'staff-remove-btn';
+        rmBtn.textContent = '×';
+        rmBtn.title = '移除';
+        rmBtn.addEventListener('click', async () => {
+          const n = nameInput.value.trim();
+          const t = titleSelect.value;
+          if (n || t) {
+            const label = n && t ? `${n}（${t}）` : (n || t);
+            const ok = await _confirmDelete('确认移除', `确定要移除参加人员「${_escapeHtml(label)}」吗？`);
+            if (!ok) return;
+          }
+          row.remove();
+          if (listEl.children.length === 0) {
+            appendRow({ name: '', title: '' });
+          }
+          commit();
+        });
+        row.appendChild(rmBtn);
+      }
+
+      listEl.appendChild(row);
+    };
+
+    const initialRows = _parseStaffList(value, isMultiple);
+    for (const item of initialRows) {
+      appendRow(item);
     }
 
-    container.appendChild(content);
+    const actionsBar = document.createElement('div');
+    actionsBar.className = 'staff-actions';
+
+    if (isMultiple) {
+      const addBtn = document.createElement('button');
+      addBtn.type = 'button';
+      addBtn.className = 'staff-add-btn';
+      addBtn.textContent = '+ 添加人员';
+      addBtn.addEventListener('click', () => {
+        this._staffEditMode.add(field.key);
+        appendRow({ name: '', title: '' });
+        const lastInput = listEl.lastElementChild?.querySelector('.staff-name-input');
+        lastInput?.focus();
+      });
+      actionsBar.appendChild(addBtn);
+    }
+
+    const confirmBtn = document.createElement('button');
+    confirmBtn.type = 'button';
+    confirmBtn.className = 'staff-confirm-btn';
+    confirmBtn.textContent = '确认';
+    confirmBtn.title = '确认后以正常病历文字显示';
+    confirmBtn.addEventListener('click', () => {
+      const serialized = readSerialized();
+      this._staffEditMode.delete(field.key);
+      if (serialized) {
+        this._staffConfirmedEmpty.delete(field.key);
+      } else {
+        this._staffConfirmedEmpty.add(field.key);
+      }
+      const current = store.getActiveTypeData() || {};
+      if ((current[field.key] || '') !== serialized) {
+        store.setTypeData(activeType, { ...current, [field.key]: serialized });
+      } else {
+        this._renderActiveType();
+      }
+    });
+    actionsBar.appendChild(confirmBtn);
+    wrapper.appendChild(actionsBar);
+
+    return wrapper;
   }
 
   // ──────────────────────────────────────────────
   //  Actions (use unified generateRecord)
   // ──────────────────────────────────────────────
+
+  /** Sync record date/time inputs in place without re-rendering fields. */
+  _syncDateBar() {
+    if (!this._dateTextEl || !this._datePickerEl) return;
+    const currentDT = store.getRecordDateTime(store.state.activeType);
+    if (this._dateTextEl.value !== currentDT) {
+      this._dateTextEl.value = currentDT;
+    }
+    const pickerVal = _toDatetimeLocalValue(currentDT);
+    if (this._datePickerEl.value !== pickerVal) {
+      this._datePickerEl.value = pickerVal;
+    }
+  }
+
+  /** Sync reference checkbox states and the dynamic reference bar in place. */
+  _syncRefCheckboxes() {
+    if (!this.el) return;
+    const activeType = store.state.activeType;
+    const selectedSet = new Set(store.getSelectedContextFields(activeType));
+    for (const cb of this.el.querySelectorAll('.field-ref-checkbox')) {
+      const checked = selectedSet.has(cb.dataset.field);
+      cb.checked = checked;
+      cb.closest('.emr-section')?.classList.toggle('is-checked', checked);
+    }
+    this._renderRefBar();
+  }
+
+  /** Render the dynamic summary bar of all checked reference fields across tabs. */
+  _renderRefBar() {
+    const bar = this._refBarEl;
+    if (!bar) return;
+
+    const map = store.state.contextSelection || {};
+    const activeType = store.state.activeType;
+    const reg = store.state.recordRegistry;
+    const items = [];
+
+    if (reg && Array.isArray(reg.categories)) {
+      for (const cat of reg.categories) {
+        for (const t of cat.types || []) {
+          const keys = Array.isArray(map[t.id]) ? map[t.id] : [];
+          if (keys.length === 0) continue;
+          const fieldMap = new Map((t.fields || []).map(f => [f.key, f.label]));
+          const data = t.storeKey ? (store.state[t.storeKey] || {}) : {};
+          for (const key of keys) {
+            const label = fieldMap.get(key) || key;
+            const hasVal = !!(data[key] && String(data[key]).trim());
+            items.push({
+              typeId: t.id,
+              typeLabel: t.label || t.id,
+              fieldKey: key,
+              fieldLabel: label,
+              isCurrent: t.id === activeType,
+              hasVal,
+            });
+          }
+        }
+      }
+    }
+
+    bar.innerHTML = '';
+    bar.classList.toggle('is-empty', items.length === 0);
+    const title = document.createElement('span');
+    title.className = 'emr-ref-title';
+
+    const selectAllBtn = document.createElement('button');
+    selectAllBtn.type = 'button';
+    selectAllBtn.className = 'emr-ref-clear-all';
+    selectAllBtn.textContent = '全选本页';
+    selectAllBtn.addEventListener('click', () => {
+      const typeConfig = store.getTypeConfig(activeType);
+      const keys = (typeConfig?.fields || []).filter(f => f.enabled !== false).map(f => f.key);
+      store.setSelectedContextFields(activeType, keys);
+    });
+
+    if (items.length === 0) {
+      title.textContent = '已选参考：无（勾选任意字段“参考”后可跨标签注入）';
+      bar.appendChild(title);
+      selectAllBtn.style.marginLeft = 'auto';
+      bar.appendChild(selectAllBtn);
+      return;
+    }
+
+    title.textContent = `已选参考 (${items.length})：`;
+    bar.appendChild(title);
+
+    for (const item of items) {
+      const chip = document.createElement('span');
+      chip.className = 'emr-ref-chip' + (item.isCurrent ? ' is-current' : '') + (!item.hasVal ? ' is-empty' : '');
+      chip.title = item.hasVal ? `${item.typeLabel} · ${item.fieldLabel}` : `${item.typeLabel} · ${item.fieldLabel}（当前为空）`;
+      chip.appendChild(document.createTextNode(`${item.typeLabel} · ${item.fieldLabel}${item.hasVal ? '' : '(空)'}`));
+
+      const rmBtn = document.createElement('button');
+      rmBtn.type = 'button';
+      rmBtn.className = 'emr-ref-chip-rm';
+      rmBtn.textContent = '×';
+      rmBtn.title = '取消勾选此项';
+      rmBtn.addEventListener('click', () => {
+        store.toggleContextField(item.typeId, item.fieldKey);
+      });
+      chip.appendChild(rmBtn);
+      bar.appendChild(chip);
+    }
+
+    const actionsWrap = document.createElement('span');
+    actionsWrap.className = 'emr-ref-actions';
+    actionsWrap.appendChild(selectAllBtn);
+
+    const clearAllBtn = document.createElement('button');
+    clearAllBtn.type = 'button';
+    clearAllBtn.className = 'emr-ref-clear-all';
+    clearAllBtn.textContent = '清空全部';
+    clearAllBtn.addEventListener('click', () => {
+      store.setState({ contextSelection: {} });
+    });
+    actionsWrap.appendChild(clearAllBtn);
+    bar.appendChild(actionsWrap);
+  }
 
   /** Small toolbar pill — updated in place, never re-renders the panel. */
   _setGenerationProgress(text) {
@@ -242,14 +783,21 @@ export class EmrPreview {
       const disease = store.state.currentDisease;
       const patientInfo = getPatientInfo();
 
-      // Build context from contextDependencies (e.g. firstCourse for attending)
-      const contextData = store.buildContextData(activeType);
+      // Build cross-tab context strictly from user-checked reference fields,
+      // plus any checked fields on the active tab itself.
+      const contextData = store.buildSelectedContextData(activeType);
+      const allData = store.getActiveTypeData() || {};
+      const currentData = {};
+      for (const k of store.getSelectedContextFields(activeType)) {
+        if (allData[k]) currentData[k] = allData[k];
+      }
 
       // 流式生成：本地小模型边生成边反馈进度，避免长时间“无反应”
       let lastUpdate = 0;
+      const recordDateTime = store.getRecordDateTime(activeType);
       const result = await api.generateRecordStream(
         activeType,
-        { disease, patientInfo, contextData },
+        { disease, patientInfo, contextData, currentData, recordDateTime },
         ({ received }) => {
           const now = Date.now();
           if (now - lastUpdate < 400) return;
@@ -300,6 +848,80 @@ export class EmrPreview {
     }
   }
 
+  async _regenerateField(fieldKey, fieldLabel) {
+    if (!store.state.currentDisease) {
+      store.toast('info', '请先选择疾病');
+      return;
+    }
+    if (store.state.loading) {
+      store.toast('info', '正在生成中，请稍候');
+      return;
+    }
+
+    const activeType = store.state.activeType;
+    const disease = store.state.currentDisease;
+    const patientInfo = getPatientInfo();
+    const contextData = store.buildSelectedContextData(activeType);
+    const allData = store.getActiveTypeData() || {};
+    const selectedKeys = store.getSelectedContextFields(activeType);
+    const currentData = {};
+    for (const k of selectedKeys) {
+      if (allData[k]) currentData[k] = allData[k];
+    }
+
+    store.setState({ loading: true, loadingLabel: `生成「${fieldLabel}」中...`, lastGenerationStats: null });
+    this._setGenerationProgress(`生成「${fieldLabel}」中…`);
+
+    try {
+      let lastUpdate = 0;
+      const recordDateTime = store.getRecordDateTime(activeType);
+      const result = await api.generateRecordStream(
+        activeType,
+        { disease, patientInfo, contextData, fieldKey, currentData, recordDateTime },
+        ({ received }) => {
+          const now = Date.now();
+          if (now - lastUpdate < 400) return;
+          lastUpdate = now;
+          this._setGenerationProgress(`生成「${fieldLabel}」… 已输出 ${received} 字`);
+          store.setState({ loadingLabel: `生成「${fieldLabel}」… 已输出 ${received} 字` });
+        },
+      );
+
+      if (result.emr && Object.prototype.hasOwnProperty.call(result.emr, fieldKey)) {
+        const latest = store.getActiveTypeData() || {};
+        store.setState({
+          loading: false,
+          loadingLabel: '',
+          error: null,
+          lastGenerationStats: result.stats
+            ? { ...result.stats, typeId: activeType }
+            : null,
+        });
+        this._clearGenerationProgress();
+        store.setTypeData(activeType, { ...latest, [fieldKey]: result.emr[fieldKey] ?? '' });
+        store.toast('success', `已生成「${fieldLabel}」`);
+      } else {
+        this._clearGenerationProgress();
+        store.setState({
+          loading: false,
+          loadingLabel: '',
+          error: `生成「${fieldLabel}」失败，请重试`,
+          lastGenerationStats: null,
+        });
+        store.toast('error', `生成「${fieldLabel}」失败，请重试`);
+      }
+    } catch (err) {
+      this._clearGenerationProgress();
+      store.setState({
+        loading: false,
+        loadingLabel: '',
+        error: err.message,
+        lastGenerationStats: null,
+      });
+      store.toast('error', err.message);
+    }
+  }
+
   async _saveRecord() {
     let patient = store.state.currentPatient;
     const disease = store.state.currentDisease;
@@ -329,8 +951,12 @@ export class EmrPreview {
       const activeType = store.state.activeType;
       const typeConfig = store.getTypeConfig(activeType);
       const data = store.getActiveTypeData();
+      const recordDateTime = (this._dateTextEl ? this._dateTextEl.value : store.getRecordDateTime(activeType)).trim();
+      if (recordDateTime !== store.getRecordDateTime(activeType)) {
+        store.setRecordDateTime(activeType, recordDateTime);
+      }
 
-      if (!data) {
+      if (!data && !recordDateTime) {
         store.toast('error', '没有可保存的病历数据');
         return;
       }
@@ -339,7 +965,7 @@ export class EmrPreview {
       // _patientId is stamped by store.setTypeData(); if residual data from
       // a previous patient somehow survives, this prevents wrong-patient
       // documentation (a serious medical-legal adverse event).
-      if (data._patientId && patient?.id && data._patientId !== patient.id) {
+      if (data?._patientId && patient?.id && data._patientId !== patient.id) {
         store.toast('error', '数据与当前患者不匹配，请重新选择患者后再保存');
         return;
       }
@@ -351,10 +977,13 @@ export class EmrPreview {
         disease,
         type: activeType,
       };
+      if (recordDateTime) {
+        record.recordDateTime = recordDateTime;
+      }
       if (typeConfig?.fields) {
         for (const field of typeConfig.fields) {
           if (field.enabled === false) continue;
-          record[field.key] = data[field.key] || '';
+          record[field.key] = (data && data[field.key]) || '';
         }
       }
 
@@ -405,6 +1034,7 @@ export class EmrPreview {
       store.setState({ currentDisease: record.disease });
     }
     store.setState({ currentRecordId: record.id, lastGenerationStats: null });
+    store.setRecordDateTime(record.type, typeof content.recordDateTime === 'string' ? content.recordDateTime : '');
     store.setTypeData(record.type, filtered);
   }
 
@@ -442,11 +1072,12 @@ export class EmrPreview {
                 const content = typeof r.content === 'string' ? (() => { try { return JSON.parse(r.content); } catch { return {}; } })() : (r.content || {});
                 const firstField = typeConfig?.fields?.[0];
                 const preview = firstField ? (content[firstField.key] || '').substring(0, 20) : '';
+                const displayDate = content.recordDateTime || new Date(r.createdAt).toLocaleDateString('zh-CN');
                 return `
                   <div class="pm-history-card" data-id="${r.id}">
                     <div class="pm-history-header">
                       <span class="pm-history-disease">${r.disease}</span>
-                      <span class="pm-history-date">${new Date(r.createdAt).toLocaleDateString('zh-CN')}</span>
+                      <span class="pm-history-date">${_escapeHtml(displayDate)}</span>
                     </div>
                     <div class="pm-history-chief">${preview || '无内容'}</div>
                     <div class="pm-history-actions">
@@ -555,8 +1186,9 @@ export class EmrPreview {
     const now = new Date();
     const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
+    const recordDateTime = store.getRecordDateTime(activeType);
     let md = `# ${patient.name || '未知'} - ${disease} - ${typeLabel}\n\n`;
-    md += `**生成日期**：${date}\n\n`;
+    md += `**生成日期**：${recordDateTime || date}\n\n`;
 
     for (const field of fields) {
       if (field.enabled === false) continue;
@@ -572,5 +1204,226 @@ export class EmrPreview {
     a.click();
     URL.revokeObjectURL(a.href);
     store.toast('success', '已导出 Markdown 文件');
+  }
+
+  /** Show modal to save or apply whole-tab templates for the active record type. */
+  async _showTypeTemplateModal() {
+    const activeType = store.state.activeType;
+    const typeConfig = store.getTypeConfig(activeType);
+    const typeLabel = typeConfig?.label || activeType;
+    const fields = (typeConfig?.fields || []).filter(f => f.enabled !== false);
+    const data = store.getActiveTypeData() || {};
+
+    const snapshot = {};
+    let nonEmptyCount = 0;
+    for (const f of fields) {
+      const val = _normalizeValue(data[f.key]);
+      if (val.trim()) nonEmptyCount++;
+      snapshot[f.key] = val;
+    }
+
+    const defaultName = store.state.currentDisease
+      ? `${store.state.currentDisease} - ${typeLabel}`
+      : `${typeLabel}模板`;
+
+    this._openTemplateModal({
+      title: `${typeLabel} — 整份模板`,
+      scope: 'type',
+      typeId: activeType,
+      fieldKey: '',
+      defaultName,
+      previewHtml: nonEmptyCount > 0
+        ? `<div class="tpl-preview-hint">当前已填写 <strong>${nonEmptyCount}</strong> / ${fields.length} 个项目</div>`
+        : `<div class="tpl-preview-hint is-empty">当前页面尚无内容（仍可套用已有模板）</div>`,
+      canSave: nonEmptyCount > 0,
+      emptySaveMsg: '当前页面内容为空，无法另存为模板',
+      getSaveContent: () => snapshot,
+      renderItemMeta: (tpl) => {
+        const obj = tpl.content && typeof tpl.content === 'object' ? tpl.content : {};
+        const filled = Object.values(obj).filter(v => String(v || '').trim()).length;
+        return `包含 ${filled} 个有内容项目`;
+      },
+      onApply: (tpl) => {
+        const obj = tpl.content && typeof tpl.content === 'object' ? tpl.content : {};
+        const current = store.getActiveTypeData() || {};
+        const next = { ...current };
+        for (const f of fields) {
+          if (Object.prototype.hasOwnProperty.call(obj, f.key)) {
+            next[f.key] = _normalizeValue(obj[f.key]);
+          }
+        }
+        store.setTypeData(activeType, next);
+        store.toast('success', `已套用整份模板「${tpl.name}」`);
+      },
+    });
+  }
+
+  /** Show modal to save or apply single-field reusable templates. */
+  async _showFieldTemplateModal(fieldKey, fieldLabel) {
+    const activeType = store.state.activeType;
+    const typeLabel = store.getTypeConfig(activeType)?.label || activeType;
+    const current = store.getActiveTypeData() || {};
+    const currentVal = _normalizeValue(current[fieldKey]).trim();
+
+    let tplTypeId = activeType;
+    let tplFieldKey = fieldKey;
+    let modalTitle = `${typeLabel} · ${fieldLabel} — 单项模板`;
+    if (STAFF_MODERATOR_KEYS.has(fieldKey)) {
+      tplTypeId = '_shared_staff';
+      tplFieldKey = 'moderator';
+      modalTitle = `通用 · 主持人 — 跨标签共享模板`;
+    } else if (STAFF_MULTI_KEYS.has(fieldKey)) {
+      tplTypeId = '_shared_staff';
+      tplFieldKey = 'participants';
+      modalTitle = `通用 · 参加人员 — 跨标签共享模板`;
+    }
+
+    this._openTemplateModal({
+      title: modalTitle,
+      scope: 'field',
+      typeId: tplTypeId,
+      fieldKey: tplFieldKey,
+      defaultName: `${fieldLabel}模板`,
+      previewHtml: currentVal
+        ? `<div class="tpl-preview-box">${_escapeHtml(currentVal)}</div>`
+        : `<div class="tpl-preview-hint is-empty">当前「${_escapeHtml(fieldLabel)}」内容为空（仍可套用已有模板）</div>`,
+      canSave: Boolean(currentVal),
+      emptySaveMsg: `当前「${fieldLabel}」为空，无法保存为模板`,
+      getSaveContent: () => _normalizeValue((store.getActiveTypeData() || {})[fieldKey]),
+      renderItemMeta: (tpl) => {
+        const txt = String(tpl.content || '').trim();
+        return txt.length > 90 ? `${txt.slice(0, 90)}…` : txt;
+      },
+      onApply: (tpl) => {
+        const latest = store.getActiveTypeData() || {};
+        store.setTypeData(activeType, { ...latest, [fieldKey]: String(tpl.content ?? '') });
+        store.toast('success', `已套用「${tpl.name}」到 ${fieldLabel}`);
+      },
+    });
+  }
+
+  async _openTemplateModal(opts) {
+    const modalContainer = document.getElementById('modalContainer');
+    const overlay = document.createElement('div');
+    overlay.className = 'pm-modal-overlay';
+    overlay.innerHTML = `
+      <div class="pm-modal pm-modal-lg tpl-modal">
+        <div class="pm-modal-header">
+          <h3>${_escapeHtml(opts.title)}</h3>
+          <button class="pm-modal-close" aria-label="关闭">×</button>
+        </div>
+        <div class="pm-modal-body">
+          <div class="tpl-save-card">
+            <div class="tpl-save-title">另存当前内容为模板</div>
+            ${opts.previewHtml}
+            <div class="tpl-save-row">
+              <input type="text" id="tplNameInput" class="tpl-name-input" placeholder="输入模板名称，例如：普外科常规" value="${_escapeHtml(opts.defaultName)}" />
+              <button type="button" id="tplSaveBtn" class="btn-primary">保存为模板</button>
+            </div>
+          </div>
+          <div class="tpl-list-header">已保存模板</div>
+          <div id="tplListContainer" class="tpl-list-container">
+            <div class="tpl-empty">加载中...</div>
+          </div>
+        </div>
+        <div class="pm-modal-footer">
+          <button type="button" class="pm-btn pm-btn-cancel">关闭</button>
+        </div>
+      </div>
+    `;
+
+    const close = () => overlay.remove();
+    overlay.querySelector('.pm-modal-close').addEventListener('click', close);
+    overlay.querySelector('.pm-btn-cancel').addEventListener('click', close);
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) close();
+    });
+    modalContainer.appendChild(overlay);
+
+    const listEl = overlay.querySelector('#tplListContainer');
+    const nameInput = overlay.querySelector('#tplNameInput');
+    const saveBtn = overlay.querySelector('#tplSaveBtn');
+
+    const loadList = async () => {
+      try {
+        const res = await api.listCustomTemplates({
+          scope: opts.scope,
+          typeId: opts.typeId,
+          fieldKey: opts.fieldKey,
+        });
+        const items = res.templates || [];
+        if (items.length === 0) {
+          listEl.innerHTML = '<div class="tpl-empty">暂无已保存的模板</div>';
+          return;
+        }
+        listEl.innerHTML = items.map((tpl) => `
+          <div class="tpl-item" data-id="${_escapeHtml(tpl.id)}">
+            <div class="tpl-item-main">
+              <div class="tpl-item-name">${_escapeHtml(tpl.name)}</div>
+              <div class="tpl-item-meta">${_escapeHtml(opts.renderItemMeta(tpl))}</div>
+            </div>
+            <div class="tpl-item-actions">
+              <button type="button" class="pm-btn pm-btn-primary tpl-apply-btn">套用</button>
+              <button type="button" class="pm-btn pm-btn-danger tpl-del-btn">删除</button>
+            </div>
+          </div>
+        `).join('');
+
+        items.forEach((tpl) => {
+          const rowEl = listEl.querySelector(`.tpl-item[data-id="${CSS.escape(tpl.id)}"]`);
+          rowEl?.querySelector('.tpl-apply-btn')?.addEventListener('click', () => {
+            opts.onApply(tpl);
+            close();
+          });
+          rowEl?.querySelector('.tpl-del-btn')?.addEventListener('click', async () => {
+            const ok = await _confirmDelete(
+              '确认删除模板',
+              `确定要删除模板「${_escapeHtml(tpl.name)}」吗？<br/>此操作无法恢复。`,
+            );
+            if (!ok) return;
+            try {
+              await api.deleteCustomTemplate(tpl.id);
+              store.toast('success', `已删除模板「${tpl.name}」`);
+              await loadList();
+            } catch (err) {
+              store.toast('error', '删除失败: ' + err.message);
+            }
+          });
+        });
+      } catch (err) {
+        listEl.innerHTML = `<div class="tpl-empty">加载失败: ${_escapeHtml(err.message)}</div>`;
+      }
+    };
+
+    saveBtn.addEventListener('click', async () => {
+      if (!opts.canSave) {
+        store.toast('info', opts.emptySaveMsg);
+        return;
+      }
+      const name = nameInput.value.trim();
+      if (!name) {
+        store.toast('info', '请输入模板名称');
+        nameInput.focus();
+        return;
+      }
+      saveBtn.disabled = true;
+      try {
+        await api.saveCustomTemplate({
+          scope: opts.scope,
+          typeId: opts.typeId,
+          fieldKey: opts.fieldKey,
+          name,
+          content: opts.getSaveContent(),
+        });
+        store.toast('success', `已保存模板「${name}」`);
+        await loadList();
+      } catch (err) {
+        store.toast('error', '保存失败: ' + err.message);
+      } finally {
+        saveBtn.disabled = false;
+      }
+    });
+
+    await loadList();
   }
 }

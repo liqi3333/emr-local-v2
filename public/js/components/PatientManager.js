@@ -42,6 +42,7 @@ export class PatientManager {
     const saveBtn = document.getElementById('btnSavePatient');
     const addBtn = document.getElementById('btnAddPatient');
     const allBtn = document.getElementById('btnAllPatients');
+    const editBtn = document.getElementById('btnEditPatient');
 
     [nameEl, genderEl, ageEl, bedEl].forEach((el) => {
       el?.addEventListener('change', () => this._autoSave());
@@ -53,18 +54,59 @@ export class PatientManager {
       store.toast('success', '患者信息已保存');
     });
 
+    editBtn?.addEventListener('click', () => {
+      const p = store.state.currentPatient;
+      if (!p) {
+        this._showAddPatientModal();
+        return;
+      }
+      this._showEditPatientModal(p);
+    });
     addBtn?.addEventListener('click', () => this._showAddPatientModal());
     allBtn?.addEventListener('click', () => this._showAllPatientsModal());
+
+    store.subscribe('currentPatient', () => this._renderSummaryStrip());
+    this._renderSummaryStrip();
+  }
+
+  _renderSummaryStrip() {
+    const p = store.state.currentPatient;
+    const avatarEl = document.getElementById('patientAvatar');
+    const metaEl = document.getElementById('patientSummaryMeta');
+    if (!metaEl) return;
+
+    if (!p || !p.name) {
+      if (avatarEl) avatarEl.textContent = '患';
+      metaEl.innerHTML = '<span class="patient-name">未选择患者</span>';
+      return;
+    }
+
+    if (avatarEl) avatarEl.textContent = p.name.trim()[0] || '患';
+    const chips = [];
+    const ga = [p.gender, p.age ? `${p.age}岁` : ''].filter(Boolean).join(' · ');
+    if (ga) chips.push(ga);
+    if (p.bedNo) chips.push(`${p.bedNo}床`);
+    if (p.inpatientNo) chips.push(`住院号 ${p.inpatientNo}`);
+    if (p.nativePlace) chips.push(`籍贯 ${p.nativePlace}`);
+
+    metaEl.innerHTML = `
+      <span class="patient-name">${this._escHtml(p.name)}</span>
+      ${chips.map(c => `<span class="patient-chip">${this._escHtml(c)}</span>`).join('')}
+    `;
   }
 
   _syncFormToStore() {
     const p = store.state.currentPatient;
-    if (!p) return;
+    if (!p) {
+      this._renderSummaryStrip();
+      return;
+    }
     const g = (id) => document.getElementById(id);
     if (g('patientName')) g('patientName').value = p.name || '';
     if (g('patientGender')) g('patientGender').value = p.gender || '男';
     if (g('patientAge')) g('patientAge').value = p.age || '';
     if (g('patientBed')) g('patientBed').value = p.bedNo || '';
+    this._renderSummaryStrip();
   }
 
   _getFormData() {
@@ -162,16 +204,36 @@ export class PatientManager {
             <input type="number" id="newAge" placeholder="0" min="0" max="150" />
           </div>
         </div>
+        <div class="pm-form-row">
+          <div class="pm-form-group">
+            <label>床号</label>
+            <input type="text" id="newBed" placeholder="请输入床号" />
+          </div>
+          <div class="pm-form-group">
+            <label>住院号</label>
+            <input type="text" id="newInpatientNo" placeholder="请输入住院号" />
+          </div>
+        </div>
+        <div class="pm-form-row">
+          <div class="pm-form-group">
+            <label>籍贯</label>
+            <input type="text" id="newNativePlace" placeholder="例如：江苏南京" />
+          </div>
+          <div class="pm-form-group">
+            <label>身份证</label>
+            <input type="text" id="newIdCard" placeholder="请输入身份证号" />
+          </div>
+        </div>
         <div class="pm-form-group">
-          <label>床号</label>
-          <input type="text" id="newBed" placeholder="请输入床号" />
+          <label>地址</label>
+          <input type="text" id="newAddress" placeholder="请输入家庭住址" />
         </div>
         <div class="pm-form-actions">
           <button type="button" class="pm-btn pm-btn-secondary" id="cancelAdd">取消</button>
           <button type="submit" class="pm-btn pm-btn-primary">确认添加</button>
         </div>
       </form>
-    `, { width: '380px' });
+    `, { width: '440px' });
 
     const form = overlay.querySelector('#addPatientForm');
     const nameInput = overlay.querySelector('#newName');
@@ -186,7 +248,11 @@ export class PatientManager {
         name,
         gender: overlay.querySelector('input[name="newGender"]:checked').value,
         age: parseInt(overlay.querySelector('#newAge').value) || 0,
-        bedNo: overlay.querySelector('#newBed').value,
+        bedNo: overlay.querySelector('#newBed').value.trim(),
+        inpatientNo: overlay.querySelector('#newInpatientNo').value.trim(),
+        nativePlace: overlay.querySelector('#newNativePlace').value.trim(),
+        idCard: overlay.querySelector('#newIdCard').value.trim(),
+        address: overlay.querySelector('#newAddress').value.trim(),
       };
       try {
         const id = await db.savePatient(patientData);
@@ -205,6 +271,98 @@ export class PatientManager {
   }
 
   // ──────────────────────────────────────────────
+  //  Edit Patient Modal
+  // ──────────────────────────────────────────────
+
+  _showEditPatientModal(patient, onSaved = null) {
+    if (!patient) return;
+    const { overlay, close } = this._createModal('编辑患者档案', `
+      <form id="editPatientForm" class="pm-form">
+        <div class="pm-form-group">
+          <label>患者姓名 <span class="required">*</span></label>
+          <input type="text" id="editName" value="${this._escHtml(patient.name || '')}" required />
+        </div>
+        <div class="pm-form-row">
+          <div class="pm-form-group">
+            <label>性别</label>
+            <div class="pm-radio-group">
+              <label class="pm-radio"><input type="radio" name="editGender" value="男" ${(patient.gender || '男') === '男' ? 'checked' : ''} /><span>男</span></label>
+              <label class="pm-radio"><input type="radio" name="editGender" value="女" ${patient.gender === '女' ? 'checked' : ''} /><span>女</span></label>
+            </div>
+          </div>
+          <div class="pm-form-group">
+            <label>年龄</label>
+            <input type="number" id="editAge" value="${patient.age || ''}" min="0" max="150" />
+          </div>
+        </div>
+        <div class="pm-form-row">
+          <div class="pm-form-group">
+            <label>床号</label>
+            <input type="text" id="editBed" value="${this._escHtml(patient.bedNo || '')}" />
+          </div>
+          <div class="pm-form-group">
+            <label>住院号</label>
+            <input type="text" id="editInpatientNo" value="${this._escHtml(patient.inpatientNo || '')}" />
+          </div>
+        </div>
+        <div class="pm-form-row">
+          <div class="pm-form-group">
+            <label>籍贯</label>
+            <input type="text" id="editNativePlace" value="${this._escHtml(patient.nativePlace || '')}" />
+          </div>
+          <div class="pm-form-group">
+            <label>身份证</label>
+            <input type="text" id="editIdCard" value="${this._escHtml(patient.idCard || '')}" />
+          </div>
+        </div>
+        <div class="pm-form-group">
+          <label>地址</label>
+          <input type="text" id="editAddress" value="${this._escHtml(patient.address || '')}" />
+        </div>
+        <div class="pm-form-actions">
+          <button type="button" class="pm-btn pm-btn-secondary" id="cancelEdit">取消</button>
+          <button type="submit" class="pm-btn pm-btn-primary">保存档案</button>
+        </div>
+      </form>
+    `, { width: '440px' });
+
+    const form = overlay.querySelector('#editPatientForm');
+    const nameInput = overlay.querySelector('#editName');
+    overlay.querySelector('#cancelEdit').addEventListener('click', close);
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const name = nameInput.value.trim();
+      if (!name) { nameInput.classList.add('pm-input-error'); return; }
+      const updated = {
+        ...patient,
+        name,
+        gender: overlay.querySelector('input[name="editGender"]:checked').value,
+        age: parseInt(overlay.querySelector('#editAge').value) || 0,
+        bedNo: overlay.querySelector('#editBed').value.trim(),
+        inpatientNo: overlay.querySelector('#editInpatientNo').value.trim(),
+        nativePlace: overlay.querySelector('#editNativePlace').value.trim(),
+        idCard: overlay.querySelector('#editIdCard').value.trim(),
+        address: overlay.querySelector('#editAddress').value.trim(),
+      };
+      try {
+        await db.savePatient(updated);
+        const patients = await db.getPatients();
+        const patch = { patients };
+        if (store.state.currentPatient?.id === updated.id) {
+          patch.currentPatient = updated;
+        }
+        store.setState(patch);
+        this._syncFormToStore();
+        close();
+        if (onSaved) onSaved(updated);
+        store.toast('success', `已更新患者「${name}」档案`);
+      } catch (err) {
+        store.toast('error', '保存失败: ' + err.message);
+      }
+    });
+  }
+
+  // ──────────────────────────────────────────────
   //  All Patients Modal (Excel-like table)
   // ──────────────────────────────────────────────
 
@@ -218,7 +376,7 @@ export class PatientManager {
         <div class="pm-excel-toolbar">
           <div class="pm-excel-search">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
-            <input type="text" id="excelSearch" placeholder="搜索姓名、床号..." />
+            <input type="text" id="excelSearch" placeholder="搜索姓名、床号、住院号、籍贯..." />
           </div>
           <div class="pm-excel-filters">
             <select id="excelFilterGender">
@@ -242,6 +400,7 @@ export class PatientManager {
                 <th class="sortable" data-field="gender">性别 <span class="sort-icon" id="sort-gender"></span></th>
                 <th class="sortable" data-field="age">年龄 <span class="sort-icon" id="sort-age"></span></th>
                 <th class="sortable" data-field="bedNo">床号 <span class="sort-icon" id="sort-bedNo"></span></th>
+                <th class="sortable" data-field="inpatientNo">住院号 <span class="sort-icon" id="sort-inpatientNo"></span></th>
                 <th class="sortable" data-field="createdAt">创建时间 <span class="sort-icon" id="sort-createdAt"></span></th>
                 <th class="th-actions">操作</th>
               </tr>
@@ -272,7 +431,9 @@ export class PatientManager {
         const q = state.search.toLowerCase();
         list = list.filter(p =>
           (p.name && p.name.toLowerCase().includes(q)) ||
-          (p.bedNo && p.bedNo.toLowerCase().includes(q))
+          (p.bedNo && p.bedNo.toLowerCase().includes(q)) ||
+          (p.inpatientNo && p.inpatientNo.toLowerCase().includes(q)) ||
+          (p.nativePlace && p.nativePlace.toLowerCase().includes(q))
         );
       }
       // Gender filter
@@ -323,16 +484,18 @@ export class PatientManager {
           <td>${this._escHtml(p.gender)}</td>
           <td>${p.age || 0}</td>
           <td>${this._escHtml(p.bedNo || '-')}</td>
+          <td>${this._escHtml(p.inpatientNo || '-')}</td>
           <td>${new Date(p.createdAt).toLocaleDateString('zh-CN')}</td>
           <td class="td-actions">
             <button class="pm-excel-btn pm-excel-btn-select" data-id="${p.id}" title="选择">✓</button>
+            <button class="pm-excel-btn pm-excel-btn-edit" data-id="${p.id}" title="编辑档案">✎</button>
             <button class="pm-excel-btn pm-excel-btn-delete" data-id="${p.id}" data-name="${this._escHtml(p.name)}" title="删除">✕</button>
           </td>
         </tr>
       `).join('');
 
       if (pageData.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="6" class="td-empty">暂无匹配的患者数据</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="7" class="td-empty">暂无匹配的患者数据</td></tr>`;
       }
 
       // Count
@@ -344,7 +507,7 @@ export class PatientManager {
       overlay.querySelector('#excelNext').disabled = state.page >= totalPages;
 
       // Sort icons
-      ['name', 'gender', 'age', 'bedNo', 'createdAt'].forEach(f => {
+      ['name', 'gender', 'age', 'bedNo', 'inpatientNo', 'createdAt'].forEach(f => {
         const icon = overlay.querySelector(`#sort-${f}`);
         if (!icon) return;
         if (state.sortField === f) {
@@ -367,6 +530,20 @@ export class PatientManager {
         btn.addEventListener('click', (e) => {
           e.stopPropagation();
           selectPatient(btn.dataset.id);
+        });
+      });
+
+      // Edit buttons
+      tbody.querySelectorAll('.pm-excel-btn-edit').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const target = patients.find(p => p.id === btn.dataset.id);
+          if (!target) return;
+          this._showEditPatientModal(target, (updated) => {
+            const idx = patients.findIndex(p => p.id === updated.id);
+            if (idx !== -1) patients[idx] = updated;
+            renderTable();
+          });
         });
       });
 
