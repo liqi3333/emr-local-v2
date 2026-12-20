@@ -198,8 +198,9 @@ export class ChatArea {
 
   /** Render the single-field chat target selector above the chat input (firstCourse only). */
   _renderTargetBar() {
-    const inputArea = this.input?.parentElement;
-    if (!inputArea || !inputArea.parentElement) return;
+    const outerArea = this.input?.closest('.chat-input-area');
+    const composerWrap = this.input?.closest('.chat-composer-wrap');
+    if (!outerArea || !composerWrap) return;
     if (this._targetBarEl) {
       this._updateTargetBar();
       return;
@@ -214,7 +215,7 @@ export class ChatArea {
       <select id="chatTargetField"></select>
       <span class="chat-ref-hint" id="chatRefHint"></span>
     `;
-    inputArea.parentElement.insertBefore(bar, inputArea);
+    outerArea.insertBefore(bar, composerWrap);
 
     this._targetBarEl = bar;
     this._targetSelectEl = bar.querySelector('#chatTargetField');
@@ -222,9 +223,30 @@ export class ChatArea {
 
     this._targetSelectEl.addEventListener('change', () => {
       this._targetFieldKey = this._targetSelectEl.value || '';
+      this._highlightTargetField(this._targetFieldKey);
+    });
+
+    this._ctxPillEl = document.getElementById('chatCtxPill');
+    this._ctxPillEl?.addEventListener('click', () => {
+      const refBar = document.getElementById('emrRefBar');
+      if (refBar) {
+        refBar.classList.add('is-pulse');
+        setTimeout(() => refBar.classList.remove('is-pulse'), 900);
+      }
     });
 
     this._updateTargetBar();
+  }
+
+  _highlightTargetField(fieldKey) {
+    document.querySelectorAll('#dynamicPreview .emr-section.is-targeted')
+      .forEach((el) => el.classList.remove('is-targeted'));
+    if (!fieldKey) return;
+    const targetEl = document.querySelector(`#dynamicPreview .emr-section[data-field="${CSS.escape(fieldKey)}"]`);
+    if (targetEl) {
+      targetEl.classList.add('is-targeted');
+      targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
   }
 
   _updateTargetBar() {
@@ -256,17 +278,20 @@ export class ChatArea {
   }
 
   _updateRefHint() {
-    if (!this._refHintEl) return;
     const activeType = store.state.activeType || 'firstCourse';
     const ownCount = store.getSelectedContextFields(activeType).length;
     const crossCount = store.getCrossTabSelectedCount(activeType);
-    if (ownCount === 0 && crossCount === 0) {
-      this._refHintEl.textContent = '未勾选参考字段';
-    } else {
-      const parts = [];
-      if (ownCount > 0) parts.push(`本页 ${ownCount} 项`);
-      if (crossCount > 0) parts.push(`跨标签 ${crossCount} 项`);
-      this._refHintEl.textContent = `参考：${parts.join(' · ')}`;
+    const total = ownCount + crossCount;
+    if (this._refHintEl) {
+      if (total === 0) {
+        this._refHintEl.textContent = '';
+      } else {
+        this._refHintEl.textContent = this._targetFieldKey ? '已锁定联动' : '';
+      }
+    }
+    if (this._ctxPillEl) {
+      this._ctxPillEl.textContent = total > 0 ? `已注入 ${total} 项参考` : '0 项参考';
+      this._ctxPillEl.classList.toggle('has-ref', total > 0);
     }
   }
 

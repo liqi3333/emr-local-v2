@@ -1,0 +1,1162 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>EMR Local v2 — 界面美化预览（V2 精修版）</title>
+<style>
+  :root {
+    --primary: #2563eb;
+    --primary-dark: #1d4ed8;
+    --primary-light: #eff6ff;
+    --primary-border: #bfdbfe;
+    --accent: #059669;
+    --accent-light: #ecfdf5;
+    --warning: #d97706;
+    --warning-light: #fffbeb;
+    --danger: #dc2626;
+    --danger-light: #fef2f2;
+    --bg: #f6f8fb;
+    --bg-subtle: #f1f5f9;
+    --surface: #ffffff;
+    --border: #e2e8f0;
+    --border-strong: #cbd5e1;
+    --border-focus: #3b82f6;
+    --text: #0f172a;
+    --text-secondary: #475569;
+    --text-muted: #94a3b8;
+    --radius-sm: 6px;
+    --radius: 7px;
+    --radius-lg: 12px;
+    --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+    --shadow: 0 4px 12px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+    --shadow-lg: 0 14px 32px -6px rgba(15, 23, 42, 0.14), 0 4px 10px -4px rgba(15, 23, 42, 0.06);
+    --transition: 0.16s cubic-bezier(0.2, 0, 0, 1);
+    --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    --font-mono: 'SF Mono', 'Fira Code', monospace;
+    --header-h: 48px;
+    --sidebar-w: 232px;
+    --chat-w: 356px;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    font-family: var(--font);
+    font-size: 13.5px;
+    color: var(--text);
+    background: var(--bg);
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input, select, textarea { font-family: inherit; }
+  button { cursor: pointer; }
+
+  /* Subtle scrollbars */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: transparent; border-radius: 3px; }
+  :hover::-webkit-scrollbar-thumb { background: #cbd5e1; }
+  ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+  /* Unified focus ring */
+  input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+  }
+
+  /* ── Unified Button System (30px / 26px) ── */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 30px;
+    padding: 0 11px;
+    font-size: 12.5px;
+    font-weight: 500;
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text-secondary);
+    transition: all var(--transition);
+    white-space: nowrap;
+  }
+  .btn:hover { background: var(--bg-subtle); color: var(--text); border-color: var(--border-strong); }
+  .btn:active { transform: scale(0.98); }
+  .btn-sm { height: 26px; padding: 0 9px; font-size: 12px; }
+  .btn-ghost { border-color: transparent; background: transparent; }
+  .btn-ghost:hover { background: var(--bg-subtle); border-color: transparent; color: var(--text); }
+  .btn-primary {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #fff;
+  }
+  .btn-primary:hover { background: var(--primary-dark); border-color: var(--primary-dark); color: #fff; }
+  .btn-outline-primary {
+    border-color: var(--primary-border);
+    background: var(--primary-light);
+    color: var(--primary-dark);
+  }
+  .btn-outline-primary:hover { background: #dbeafe; border-color: #93c5fd; color: var(--primary-dark); }
+  .btn-icon { width: 28px; height: 28px; padding: 0; }
+  .btn-danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+  .btn-danger:hover { background: #b91c1c; border-color: #b91c1c; color: #fff; }
+
+  /* Split button: 保存 | ▾ */
+  .split-btn { display: inline-flex; position: relative; }
+  .split-btn .btn-main {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+    position: relative;
+  }
+  .split-btn .btn-caret {
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+    border-left: none;
+    padding: 0 6px;
+  }
+  .dirty-dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--warning);
+    display: none;
+    box-shadow: 0 0 0 2px var(--warning-light);
+  }
+  .is-dirty .dirty-dot { display: inline-block; }
+
+  /* ── Header ── */
+  .app-header {
+    position: fixed; top: 0; left: 0; right: 0;
+    height: var(--header-h);
+    background: rgba(255, 255, 255, 0.9);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 10px;
+    padding: 0 14px;
+    z-index: 100;
+  }
+  .brand {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 14.5px; font-weight: 700; letter-spacing: -0.01em;
+  }
+  .brand-mark {
+    width: 26px; height: 26px; border-radius: 7px;
+    background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+    color: #fff;
+    display: inline-flex; align-items: center; justify-content: center;
+    box-shadow: 0 2px 6px rgba(37, 99, 235, 0.28);
+  }
+  .disease-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 3px 10px; border-radius: 999px;
+    background: var(--bg-subtle); border: 1px solid var(--border);
+    color: var(--text-secondary); font-size: 12px; font-weight: 500;
+  }
+  .preview-tag {
+    font-size: 11px; font-weight: 600;
+    padding: 2px 7px; border-radius: 999px;
+    background: var(--warning-light); color: var(--warning);
+    border: 1px solid #fde68a;
+  }
+  .header-right { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+  .model-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 28px; padding: 0 10px; border-radius: 999px;
+    background: var(--surface); border: 1px solid var(--border);
+    color: var(--text-secondary); font-size: 12px; font-weight: 500;
+    transition: all var(--transition);
+  }
+  .model-pill:hover { background: var(--bg-subtle); color: var(--text); border-color: var(--border-strong); }
+  .dot-live { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--accent-light); }
+  .btn.active { background: var(--primary-light); color: var(--primary); border-color: var(--primary-border); }
+
+  /* Dropdown / Popover */
+  .dropdown { position: relative; }
+  .dropdown-menu {
+    position: absolute; right: 0; top: calc(100% + 6px);
+    min-width: 172px; padding: 5px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    box-shadow: var(--shadow-lg);
+    display: none; z-index: 200;
+    animation: popIn 0.14s ease;
+  }
+  .dropdown-menu.left { right: auto; left: 0; }
+  .dropdown.open .dropdown-menu { display: block; }
+  @keyframes popIn { from { opacity: 0; transform: translateY(-4px) scale(0.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+  .dropdown-item {
+    width: 100%; display: flex; align-items: center; gap: 8px;
+    padding: 7px 10px; border: none; background: transparent;
+    border-radius: var(--radius-sm); font-size: 12.5px; color: var(--text);
+    text-align: left; transition: all var(--transition);
+  }
+  .dropdown-item:hover { background: var(--primary-light); color: var(--primary-dark); }
+  .dropdown-divider { height: 1px; background: var(--border); margin: 4px 6px; }
+
+  /* ── App Shell ── */
+  .app-shell {
+    display: flex;
+    margin-top: var(--header-h);
+    height: calc(100vh - var(--header-h));
+  }
+
+  /* ── Left Sidebar: Refined Disease Tree (De-colored!) ── */
+  .sidebar {
+    width: var(--sidebar-w); min-width: var(--sidebar-w);
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; overflow: hidden;
+    transition: width 0.2s ease, min-width 0.2s ease;
+  }
+  .sidebar.collapsed { width: 0; min-width: 0; border-right: none; }
+  .sidebar-search { padding: 10px 10px 8px; border-bottom: 1px solid var(--border); }
+  .search-wrap { position: relative; display: flex; align-items: center; }
+  .search-wrap svg { position: absolute; left: 9px; color: var(--text-muted); pointer-events: none; }
+  .search-wrap input {
+    width: 100%; height: 30px; padding: 0 10px 0 28px;
+    border: 1px solid var(--border); border-radius: var(--radius);
+    background: var(--bg); font-size: 12.5px; color: var(--text);
+    transition: all var(--transition);
+  }
+  .search-wrap input:focus { background: var(--surface); border-color: var(--border-focus); }
+  .tree-scroll { flex: 1; overflow-y: auto; padding: 8px 6px; }
+  .cat-group { margin-bottom: 4px; }
+  .cat-group summary {
+    list-style: none; cursor: pointer; user-select: none;
+    display: flex; align-items: center; gap: 7px;
+    padding: 6px 8px; border-radius: var(--radius-sm);
+    font-size: 12.5px; font-weight: 600; color: var(--text-secondary);
+    transition: all var(--transition);
+  }
+  .cat-group summary::-webkit-details-marker { display: none; }
+  .cat-group summary:hover { background: var(--bg-subtle); color: var(--text); }
+  .cat-chevron { color: var(--text-muted); transition: transform var(--transition); }
+  .cat-group[open] .cat-chevron { transform: rotate(90deg); }
+  .cat-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+  .cat-count { margin-left: auto; font-size: 11px; color: var(--text-muted); font-weight: 500; }
+  .disease-list { list-style: none; padding: 2px 0 4px 18px; }
+  .disease-list li {
+    position: relative;
+    padding: 5.5px 10px; margin: 1px 0;
+    border-radius: var(--radius-sm);
+    font-size: 12.5px; color: var(--text-secondary);
+    cursor: pointer; transition: all var(--transition);
+  }
+  .disease-list li:hover { background: var(--bg-subtle); color: var(--text); }
+  .disease-list li.active {
+    background: var(--primary-light);
+    color: var(--primary-dark);
+    font-weight: 600;
+  }
+  .disease-list li.active::before {
+    content: ''; position: absolute; left: 0; top: 6px; bottom: 6px;
+    width: 2.5px; border-radius: 2px; background: var(--primary);
+  }
+
+  /* ── Main Area ── */
+  .main { flex: 1; display: flex; flex-direction: column; overflow: hidden; min-width: 0; }
+
+  /* Compact Single-Line Patient Strip */
+  .patient-bar {
+    display: flex; align-items: center; gap: 10px;
+    padding: 6px 14px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+  .avatar {
+    width: 28px; height: 28px; border-radius: 50%;
+    background: var(--primary-light); border: 1px solid var(--primary-border);
+    color: var(--primary); font-size: 12.5px; font-weight: 700;
+    display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .patient-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; flex: 1; min-width: 0; }
+  .patient-name { font-size: 13.5px; font-weight: 600; margin-right: 2px; }
+  .chip {
+    display: inline-flex; align-items: center;
+    padding: 1.5px 7px; border-radius: 999px;
+    background: var(--bg-subtle); border: 1px solid var(--border);
+    font-size: 11.5px; color: var(--text-secondary);
+  }
+  .patient-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+
+  /* Split: EMR + Right Chat */
+  .split { flex: 1; display: flex; overflow: hidden; min-height: 0; }
+  .emr-pane { flex: 1; display: flex; flex-direction: column; overflow: hidden; min-width: 0; }
+
+  /* Level 1 & Level 2 Tabs */
+  .tabs-bar {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 8px 16px 6px;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .seg-tabs {
+    display: inline-flex; align-self: flex-start; gap: 2px;
+    padding: 3px; border-radius: 8px; background: var(--bg-subtle);
+  }
+  .seg-tab {
+    padding: 4px 12px; border: none; background: transparent;
+    border-radius: 6px; font-size: 12.5px; font-weight: 500;
+    color: var(--text-secondary); transition: all var(--transition);
+  }
+  .seg-tab:hover { color: var(--text); }
+  .seg-tab.active { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: var(--shadow-sm); }
+  .type-tabs { display: flex; gap: 3px; overflow-x: auto; }
+  .type-tab {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4.5px 10px; border: none; background: transparent;
+    border-radius: var(--radius-sm); font-size: 12.5px; font-weight: 500;
+    color: var(--text-secondary); white-space: nowrap; transition: all var(--transition);
+  }
+  .type-tab:hover { background: var(--bg-subtle); color: var(--text); }
+  .type-tab.active { background: var(--primary-light); color: var(--primary); font-weight: 600; }
+  .filled-dot { width: 5.5px; height: 5.5px; border-radius: 50%; background: var(--primary); }
+
+  /* Clean Toolbar + Date Capsule Popover */
+  .sticky-bar { background: var(--surface); border-bottom: 1px solid var(--border); flex-shrink: 0; }
+  .toolbar {
+    display: flex; align-items: center; gap: 6px;
+    padding: 7px 16px; flex-wrap: nowrap; overflow-x: auto;
+  }
+  .toolbar-spacer { flex: 1; }
+  .date-popover-wrap { position: relative; }
+  .date-capsule {
+    display: inline-flex; align-items: center; gap: 5px;
+    height: 30px; padding: 0 10px;
+    border: 1px solid var(--border); border-radius: 999px;
+    background: var(--bg); color: var(--text-secondary);
+    font-size: 12px; font-weight: 500; transition: all var(--transition);
+  }
+  .date-capsule:hover { background: var(--bg-subtle); color: var(--text); border-color: var(--border-strong); }
+  .date-popover {
+    position: absolute; right: 0; top: calc(100% + 6px);
+    width: 280px; padding: 12px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; box-shadow: var(--shadow-lg);
+    display: none; z-index: 200; animation: popIn 0.14s ease;
+  }
+  .date-popover-wrap.open .date-popover { display: block; }
+  .date-popover label { display: block; font-size: 11.5px; font-weight: 600; color: var(--text-secondary); margin-bottom: 5px; }
+  .date-popover input {
+    width: 100%; height: 30px; padding: 0 8px;
+    border: 1px solid var(--border); border-radius: var(--radius-sm);
+    font-size: 12.5px; margin-bottom: 8px; color: var(--text);
+  }
+  .date-popover-actions { display: flex; justify-content: flex-end; gap: 6px; }
+
+  /* Selected Ref Bar */
+  .ref-bar {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+    padding: 5px 16px; border-top: 1px solid var(--border);
+    background: #fafcff; font-size: 11.5px;
+  }
+  .ref-title { color: var(--text-muted); font-weight: 500; margin-right: 2px; }
+  .ref-chip {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 8px; border-radius: 999px;
+    background: var(--primary-light); border: 1px solid var(--primary-border);
+    color: var(--primary-dark); cursor: pointer; transition: all var(--transition);
+  }
+  .ref-chip:hover { background: #dbeafe; }
+  .ref-chip .rm {
+    border: none; background: transparent; color: var(--primary);
+    font-size: 13px; line-height: 1; padding: 0 1px; opacity: 0.7;
+  }
+  .ref-chip .rm:hover { opacity: 1; color: var(--danger); }
+  .ref-action {
+    border: none; background: transparent; color: var(--primary);
+    font-size: 11.5px; font-weight: 500; padding: 2px 6px; border-radius: 4px;
+  }
+  .ref-action:hover { background: var(--primary-light); }
+
+  /* Paper Sheet */
+  .paper-scroll { flex: 1; overflow-y: auto; padding: 18px 24px 48px; }
+  .paper {
+    max-width: 860px; margin: 0 auto;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: var(--shadow-sm);
+    padding: 22px 28px;
+  }
+  .paper-head {
+    display: flex; align-items: baseline; justify-content: space-between;
+    padding-bottom: 12px; margin-bottom: 8px;
+    border-bottom: 1.5px solid var(--text);
+  }
+  .paper-title { font-size: 17px; font-weight: 700; letter-spacing: 0.02em; }
+  .paper-sub { font-size: 12px; color: var(--text-muted); }
+
+  /* Notion-like Quiet Field Rows */
+  .field-row {
+    position: relative;
+    padding: 12px 10px 12px 12px;
+    margin: 0 -10px;
+    border-bottom: 1px solid #f1f5f9;
+    border-left: 2.5px solid transparent;
+    border-radius: 8px;
+    transition: all var(--transition);
+  }
+  .field-row:last-child { border-bottom: none; }
+  .field-row:hover { background: #f8fafc; }
+  .field-row:focus-within {
+    background: #f8fbff;
+    border-left-color: var(--primary);
+    box-shadow: 0 2px 8px rgba(37, 99, 235, 0.05);
+  }
+  .field-row.is-checked { border-left-color: var(--primary); background: #f8fbff; }
+  .field-row.is-targeted {
+    border-left-color: var(--primary);
+    background: var(--primary-light);
+    box-shadow: 0 0 0 1px var(--primary-border);
+  }
+  .field-label-row {
+    display: flex; align-items: center; gap: 8px; margin-bottom: 5px;
+  }
+  .field-label { font-size: 12.5px; font-weight: 600; color: var(--text-secondary); }
+  .char-badge {
+    font-size: 10.5px; font-family: var(--font-mono);
+    padding: 1px 6px; border-radius: 999px;
+    background: var(--bg-subtle); color: var(--text-muted);
+  }
+  .char-badge.over { background: var(--danger-light); color: var(--danger); font-weight: 600; }
+  .field-tools {
+    margin-left: auto; display: inline-flex; align-items: center; gap: 4px;
+    opacity: 0; transition: opacity var(--transition);
+  }
+  .field-row:hover .field-tools,
+  .field-row:focus-within .field-tools,
+  .field-row.is-checked .field-tools { opacity: 1; }
+  .tool-pill {
+    display: inline-flex; align-items: center; gap: 3px;
+    height: 22px; padding: 0 7px; border-radius: 999px;
+    border: 1px solid var(--border); background: var(--surface);
+    color: var(--text-secondary); font-size: 11px; font-weight: 500;
+    transition: all var(--transition);
+  }
+  .tool-pill:hover { border-color: var(--primary-border); background: var(--primary-light); color: var(--primary-dark); }
+  .tool-check { cursor: pointer; user-select: none; }
+  .tool-check input { margin: 0; accent-color: var(--primary); }
+
+  .field-value {
+    font-size: 13.5px; line-height: 1.75; color: var(--text);
+    white-space: pre-wrap; outline: none; min-height: 22px;
+    border-radius: 4px;
+  }
+  .field-value:empty::before {
+    content: attr(data-placeholder);
+    color: var(--text-muted); font-style: italic;
+    pointer-events: none;
+  }
+
+  /* Staff Joined Pill Editor */
+  .staff-editor { display: flex; flex-direction: column; gap: 8px; padding-top: 2px; }
+  .staff-list { display: flex; flex-wrap: wrap; gap: 8px; }
+  .staff-pill {
+    display: inline-flex; align-items: center;
+    height: 30px; border: 1px solid var(--border);
+    border-radius: var(--radius); background: var(--surface);
+    overflow: hidden; transition: all var(--transition);
+  }
+  .staff-pill:focus-within { border-color: var(--border-focus); box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1); }
+  .staff-pill input {
+    width: 88px; height: 100%; border: none; padding: 0 8px;
+    font-size: 12.5px; color: var(--text); background: transparent;
+  }
+  .staff-pill input:focus { box-shadow: none; }
+  .staff-pill select {
+    height: 100%; border: none; border-left: 1px solid var(--border);
+    padding: 0 22px 0 8px; font-size: 12px; color: var(--text-secondary);
+    background: var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") no-repeat right 6px center;
+    appearance: none; -webkit-appearance: none; cursor: pointer;
+  }
+  .staff-pill select:focus { box-shadow: none; }
+  .staff-pill .rm-btn {
+    width: 24px; height: 100%; border: none; border-left: 1px solid var(--border);
+    background: transparent; color: var(--text-muted); font-size: 14px;
+  }
+  .staff-pill .rm-btn:hover { background: var(--danger-light); color: var(--danger); }
+  .staff-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+  /* ── Right Chat Sidebar ── */
+  .divider { width: 4px; background: var(--border); cursor: col-resize; flex-shrink: 0; transition: background var(--transition); }
+  .divider:hover { background: var(--primary-border); }
+  .chat-pane {
+    width: var(--chat-w); min-width: 280px; max-width: 520px;
+    background: var(--surface); border-left: 1px solid var(--border);
+    display: flex; flex-direction: column; overflow: hidden;
+    transition: width 0.2s ease, min-width 0.2s ease;
+  }
+  .chat-pane.collapsed { width: 0 !important; min-width: 0 !important; border-left: none; }
+  .chat-head {
+    height: 44px; padding: 0 12px;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+  }
+  .chat-head .title { font-size: 13px; font-weight: 600; }
+  .chat-badge {
+    font-size: 11px; padding: 1px 7px; border-radius: 999px;
+    background: var(--bg-subtle); color: var(--text-secondary);
+  }
+  .chat-head .right { margin-left: auto; display: flex; gap: 4px; }
+  .chat-messages {
+    flex: 1; overflow-y: auto; padding: 14px 12px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .msg {
+    max-width: 88%; padding: 9px 12px; font-size: 12.5px; line-height: 1.55;
+    border-radius: 12px; box-shadow: var(--shadow-sm);
+  }
+  .msg-user {
+    align-self: flex-end; background: var(--primary); color: #fff;
+    border-bottom-right-radius: 4px;
+  }
+  .msg-ai {
+    align-self: flex-start; background: var(--bg-subtle); color: var(--text);
+    border: 1px solid var(--border); border-bottom-left-radius: 4px;
+  }
+  .msg-stats {
+    margin-top: 6px; padding-top: 5px; border-top: 1px dashed var(--border-strong);
+    display: flex; align-items: center; gap: 8px;
+    font-size: 10.5px; font-family: var(--font-mono); color: var(--text-muted);
+  }
+
+  /* Separated Target Bar + Composer */
+  .chat-footer {
+    padding: 8px 12px 10px;
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .target-bar {
+    display: flex; align-items: center; gap: 6px;
+    padding: 4px 8px; margin-bottom: 8px;
+    background: var(--bg); border: 1px solid var(--border);
+    border-radius: var(--radius); font-size: 12px; color: var(--text-secondary);
+  }
+  .target-bar select {
+    height: 24px; padding: 0 6px;
+    border: 1px solid var(--border); border-radius: 5px;
+    background: var(--surface); font-size: 12px; color: var(--text);
+  }
+  .target-bar .hint { margin-left: auto; font-size: 11px; color: var(--primary); font-weight: 500; }
+  .composer-box {
+    display: flex; flex-direction: column; gap: 6px;
+    padding: 8px 8px 6px 12px;
+    border: 1px solid var(--border); border-radius: 12px;
+    background: var(--surface); transition: all var(--transition);
+  }
+  .composer-box:focus-within { border-color: var(--border-focus); box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12); }
+  .composer-row { display: flex; align-items: flex-end; gap: 8px; }
+  .composer-row textarea {
+    flex: 1; border: none; resize: none; background: transparent;
+    font-size: 13px; line-height: 1.45; min-height: 22px; max-height: 100px;
+    color: var(--text);
+  }
+  .composer-row textarea:focus { box-shadow: none; }
+  .composer-meta {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 10.5px; color: var(--text-muted); padding-right: 2px;
+  }
+  .ctx-pill {
+    padding: 1px 6px; border-radius: 999px;
+    background: var(--primary-light); color: var(--primary);
+    cursor: pointer; font-weight: 500;
+  }
+
+  /* Frosted Toast */
+  .toast-wrap {
+    position: fixed; right: 18px; bottom: 18px;
+    display: flex; flex-direction: column; gap: 8px; z-index: 500;
+  }
+  .toast {
+    min-width: 220px; padding: 10px 14px;
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--border);
+    border-left: 3.5px solid var(--primary);
+    border-radius: 10px; box-shadow: var(--shadow-lg);
+    font-size: 12.5px; color: var(--text);
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    animation: toastIn 0.2s ease;
+  }
+  .toast.success { border-left-color: var(--accent); }
+  .toast.warning { border-left-color: var(--warning); }
+  .toast.danger { border-left-color: var(--danger); }
+  @keyframes toastIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+  /* Modal */
+  .modal-overlay {
+    position: fixed; inset: 0; background: rgba(15, 23, 42, 0.35);
+    backdrop-filter: blur(2px);
+    display: none; align-items: center; justify-content: center; z-index: 400;
+  }
+  .modal-overlay.open { display: flex; }
+  .modal {
+    width: 440px; max-width: 92vw;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 14px; box-shadow: var(--shadow-lg); overflow: hidden;
+    animation: popIn 0.16s ease;
+  }
+  .modal-head {
+    padding: 13px 16px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 14px; font-weight: 600;
+  }
+  .modal-body { padding: 14px 16px; }
+  .modal-foot {
+    padding: 10px 16px; border-top: 1px solid var(--border);
+    display: flex; justify-content: flex-end; gap: 8px; background: var(--bg);
+  }
+  .tpl-item {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 9px 11px; border: 1px solid var(--border); border-radius: 8px;
+    margin-bottom: 7px; transition: all var(--transition);
+  }
+  .tpl-item:hover { border-color: var(--primary-border); background: #fafcff; }
+</style>
+</head>
+<body>
+
+<header class="app-header">
+  <button class="btn btn-ghost btn-icon" id="toggleSidebar" title="收起/展开疾病栏">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+  </button>
+  <div class="brand">
+    <span class="brand-mark"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></span>
+    <span>EMR Local</span>
+  </div>
+  <span class="disease-pill" id="diseasePill">急性胆囊炎</span>
+  <span class="preview-tag">V2 美化预览</span>
+
+  <div class="header-right">
+    <button class="model-pill" onclick="toast('模型配置弹窗（示例）', 'info')">
+      <span class="dot-live"></span>
+      <span>qwen3:1.7b (本地)</span>
+    </button>
+    <div class="dropdown" id="settingsDd">
+      <button class="btn btn-sm" onclick="toggleDd('settingsDd', event)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+        配置 ▾
+      </button>
+      <div class="dropdown-menu">
+        <button class="dropdown-item" onclick="toast('疾病目录管理（示例）')">疾病目录管理</button>
+        <button class="dropdown-item" onclick="toast('病历类型配置（示例）')">病历类型配置</button>
+        <div class="dropdown-divider"></div>
+        <button class="dropdown-item" onclick="toast('提示词编辑器（示例）')">提示词模板编辑</button>
+      </div>
+    </div>
+    <button class="btn btn-sm active" id="toggleChat">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+      AI 助手
+    </button>
+  </div>
+</header>
+
+<div class="app-shell">
+  <!-- Left Sidebar -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-search">
+      <div class="search-wrap">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+        <input type="text" placeholder="搜索疾病名称…" oninput="filterTree(this.value)" />
+      </div>
+    </div>
+    <div class="tree-scroll" id="tree">
+      <details class="cat-group" open>
+        <summary>
+          <svg class="cat-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="9 18 15 12 9 6"/></svg>
+          <span class="cat-dot" style="background:#2563eb"></span>
+          <span>肝胆胰脾</span>
+          <span class="cat-count">3</span>
+        </summary>
+        <ul class="disease-list">
+          <li class="active" onclick="pickDisease(this,'急性胆囊炎')">急性胆囊炎</li>
+          <li onclick="pickDisease(this,'胆囊结石')">胆囊结石</li>
+          <li onclick="pickDisease(this,'急性胰腺炎')">急性胰腺炎</li>
+        </ul>
+      </details>
+      <details class="cat-group" open>
+        <summary>
+          <svg class="cat-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="9 18 15 12 9 6"/></svg>
+          <span class="cat-dot" style="background:#059669"></span>
+          <span>胃肠外科</span>
+          <span class="cat-count">3</span>
+        </summary>
+        <ul class="disease-list">
+          <li onclick="pickDisease(this,'急性阑尾炎')">急性阑尾炎</li>
+          <li onclick="pickDisease(this,'肠梗阻')">肠梗阻</li>
+          <li onclick="pickDisease(this,'胃溃疡穿孔')">胃溃疡穿孔</li>
+        </ul>
+      </details>
+      <details class="cat-group">
+        <summary>
+          <svg class="cat-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="9 18 15 12 9 6"/></svg>
+          <span class="cat-dot" style="background:#d97706"></span>
+          <span>腹壁与疝</span>
+          <span class="cat-count">2</span>
+        </summary>
+        <ul class="disease-list">
+          <li onclick="pickDisease(this,'腹股沟疝')">腹股沟疝</li>
+          <li onclick="pickDisease(this,'切口疝')">切口疝</li>
+        </ul>
+      </details>
+    </div>
+  </aside>
+
+  <!-- Main -->
+  <main class="main">
+    <div class="patient-bar">
+      <div class="avatar">李</div>
+      <div class="patient-meta">
+        <span class="patient-name">李明华</span>
+        <span class="chip">女 · 52岁</span>
+        <span class="chip">14床</span>
+        <span class="chip">住院号 202612048</span>
+      </div>
+      <div class="patient-actions">
+        <button class="btn btn-sm" onclick="toast('编辑患者档案（示例）')">编辑档案</button>
+        <button class="btn btn-sm" onclick="toast('切换患者列表（示例）')">切换患者</button>
+        <button class="btn btn-sm btn-primary" onclick="toast('新建患者弹窗（示例）')">+ 新建患者</button>
+      </div>
+    </div>
+
+    <div class="split">
+      <section class="emr-pane">
+        <!-- Tabs -->
+        <div class="tabs-bar">
+          <div class="seg-tabs">
+            <button class="seg-tab active">临床医师病历</button>
+            <button class="seg-tab">同意书</button>
+            <button class="seg-tab">护理记录</button>
+          </div>
+          <div class="type-tabs">
+            <button class="type-tab active" data-tab="firstCourse" onclick="switchTab('firstCourse')"><span class="filled-dot"></span>首次病程录</button>
+            <button class="type-tab" data-tab="dailyCourse" onclick="switchTab('dailyCourse')"><span class="filled-dot"></span>日常病程录</button>
+            <button class="type-tab" data-tab="discussion" onclick="switchTab('discussion')"><span class="filled-dot"></span>术前讨论</button>
+          </div>
+        </div>
+
+        <!-- Sticky Toolbar -->
+        <div class="sticky-bar">
+          <div class="toolbar">
+            <button class="btn btn-primary" onclick="toast('已触发整份生成（示例）','success')">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+              重新生成
+            </button>
+
+            <div class="split-btn dropdown" id="saveDd">
+              <button class="btn btn-outline-primary btn-main" id="saveBtn" onclick="saveNow()">
+                <span class="dirty-dot"></span>
+                保存
+              </button>
+              <button class="btn btn-outline-primary btn-caret" onclick="toggleDd('saveDd', event)" title="更多保存选项">▾</button>
+              <div class="dropdown-menu left">
+                <button class="dropdown-item" onclick="saveNow(); closeAllDd()">保存当前记录</button>
+                <button class="dropdown-item" onclick="toast('已另存为新记录（示例）','success'); closeAllDd()">另存为新记录</button>
+              </div>
+            </div>
+
+            <button class="btn" onclick="toast('历史记录弹窗（示例）')">历史</button>
+            <button class="btn" onclick="openTplModal()">模板</button>
+
+            <div class="dropdown" id="exportDd">
+              <button class="btn" onclick="toggleDd('exportDd', event)">导出 ▾</button>
+              <div class="dropdown-menu left">
+                <button class="dropdown-item" onclick="toast('打印 / 导出 PDF（示例）'); closeAllDd()">打印 / 导出 PDF</button>
+                <button class="dropdown-item" onclick="toast('已导出 Markdown（示例）','success'); closeAllDd()">导出 Markdown</button>
+              </div>
+            </div>
+
+            <div class="toolbar-spacer"></div>
+
+            <!-- Date Capsule Popover -->
+            <div class="date-popover-wrap" id="datePop">
+              <button class="date-capsule" onclick="toggleDatePop(event)">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                <span id="dateLabel">2026年12月20日 15:55</span>
+              </button>
+              <div class="date-popover">
+                <label>记录日期时间（可手输）</label>
+                <input type="text" id="dateText" value="2026年12月20日 15:55" oninput="document.getElementById('dateLabel').textContent=this.value||'设置记录时间'" />
+                <label>快速选择</label>
+                <input type="datetime-local" onchange="applyPicker(this.value)" />
+                <div class="date-popover-actions">
+                  <button class="btn btn-sm" onclick="clearDate()">清空</button>
+                  <button class="btn btn-sm" onclick="setNow()">此刻</button>
+                  <button class="btn btn-sm btn-primary" onclick="closeAllDd()">完成</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="ref-bar">
+            <span class="ref-title">已选参考（点击定位）</span>
+            <span class="ref-chip" onclick="focusField('chief')">首程 · 主诉 <button class="rm" onclick="event.stopPropagation();toast('已移除参考')">×</button></span>
+            <span class="ref-chip" onclick="focusField('hpi')">首程 · 现病史 <button class="rm" onclick="event.stopPropagation();toast('已移除参考')">×</button></span>
+            <span style="margin-left:auto;display:flex;gap:4px">
+              <button class="ref-action" onclick="toast('已全选本页参考')">全选本页</button>
+              <button class="ref-action" onclick="toast('已清空全部参考')">清空全部</button>
+            </span>
+          </div>
+        </div>
+
+        <!-- Paper Area -->
+        <div class="paper-scroll" id="paperScroll">
+          <div class="paper" id="paperContent"></div>
+        </div>
+      </section>
+
+      <div class="divider"></div>
+
+      <!-- Right Chat Sidebar -->
+      <aside class="chat-pane" id="chatPane">
+        <div class="chat-head">
+          <span class="title">AI 病历助手</span>
+          <span class="chat-badge">2 条</span>
+          <div class="right">
+            <button class="btn btn-ghost btn-icon" title="清空对话（带二次确认）" onclick="openConfirm('确认清空对话','确定要清空当前 AI 对话记录吗？此操作无法恢复。')">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+            </button>
+            <button class="btn btn-ghost btn-icon" title="收起 AI 助手" onclick="toggleChatPane()">»</button>
+          </div>
+        </div>
+
+        <div class="chat-messages">
+          <div class="msg msg-user">把主诉改简洁一点，不要超过 15 字。</div>
+          <div class="msg msg-ai">
+            已按要求精简主诉，突出部位、症状与时间要素，不含诊断名称。
+            <div class="msg-stats">
+              <span>prefill 180ms</span>
+              <span>decode 26.4 tok/s</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="chat-footer">
+          <div class="target-bar">
+            <span>修改目标</span>
+            <select id="targetSel" onchange="highlightTarget(this.value)">
+              <option value="">整份 / 自动判断</option>
+              <option value="chief">主诉</option>
+              <option value="hpi">现病史</option>
+              <option value="lab">辅助检查</option>
+            </select>
+            <span class="hint" id="targetHint"></span>
+          </div>
+
+          <div class="composer-box">
+            <div class="composer-row">
+              <textarea id="chatInput" rows="1" placeholder="输入病情资料或修改要求…" oninput="this.style.height='auto';this.style.height=Math.min(this.scrollHeight,100)+'px'"></textarea>
+              <button class="btn btn-primary btn-sm" onclick="sendMock()">发送</button>
+            </div>
+            <div class="composer-meta">
+              <span>Enter 发送 · Shift+Enter 换行</span>
+              <span class="ctx-pill" onclick="toast('已高亮左侧已选参考字段')">已注入 2 项参考</span>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </main>
+</div>
+
+<!-- Template Modal -->
+<div class="modal-overlay" id="tplModal" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="modal">
+    <div class="modal-head">
+      <span>模板管理（支持搜索 / 快捷套用）</span>
+      <button class="btn btn-ghost btn-icon" onclick="closeModals()">×</button>
+    </div>
+    <div class="modal-body">
+      <input type="text" placeholder="搜索模板名称…" style="width:100%;height:30px;padding:0 10px;border:1px solid var(--border);border-radius:7px;margin-bottom:10px;font-size:12.5px" />
+      <div class="tpl-item">
+        <div>
+          <div style="font-weight:600;font-size:13px">普外科常规讨论人员（跨标签共通）</div>
+          <div style="font-size:11.5px;color:var(--text-muted)">王伟（主任医师）、张敏（副主任医师）、李强（主治医师）</div>
+        </div>
+        <div style="display:flex;gap:5px">
+          <button class="btn btn-sm btn-primary" onclick="toast('已套用模板','success');closeModals()">套用</button>
+          <button class="btn btn-sm" onclick="openConfirm('确认删除模板','确定要删除该模板吗？此操作无法恢复。')">删除</button>
+        </div>
+      </div>
+      <div class="tpl-item">
+        <div>
+          <div style="font-weight:600;font-size:13px">急性胆囊炎标准首程模板</div>
+          <div style="font-size:11.5px;color:var(--text-muted)">包含 8 个有内容项目</div>
+        </div>
+        <div style="display:flex;gap:5px">
+          <button class="btn btn-sm btn-primary" onclick="toast('已套用模板','success');closeModals()">套用</button>
+          <button class="btn btn-sm" onclick="openConfirm('确认删除模板','确定要删除该模板吗？此操作无法恢复。')">删除</button>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" onclick="closeModals()">关闭（Esc）</button>
+    </div>
+  </div>
+</div>
+
+<!-- Confirm Modal -->
+<div class="modal-overlay" id="confirmModal" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="modal" style="width:360px">
+    <div class="modal-head">
+      <span id="cfTitle">确认操作</span>
+      <button class="btn btn-ghost btn-icon" onclick="closeModals()">×</button>
+    </div>
+    <div class="modal-body" id="cfText" style="font-size:13px;color:var(--text-secondary);line-height:1.6"></div>
+    <div class="modal-foot">
+      <button class="btn" onclick="closeModals()">取消</button>
+      <button class="btn btn-danger" onclick="toast('已确认执行（预览示例）','warning');closeModals()">确认</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast-wrap" id="toastWrap"></div>
+
+<script>
+const TITLES = ['主任医师','副主任医师','主治医师','住院医师','护士长','护士'];
+const STATE = {
+  tab: 'firstCourse',
+  dirty: false,
+  staffEditing: true,
+  staff: [
+    { name: '李强', title: '主治医师' },
+    { name: '王伟', title: '主任医师' },
+    { name: '周芳', title: '护士长' },
+    { name: '张敏', title: '副主任医师' },
+  ],
+  data: {
+    firstCourse: [
+      { key: 'chief', label: '主诉', max: 20, val: '右上腹阵发性绞痛2天', checked: true },
+      { key: 'hpi', label: '现病史', val: '患者2天前饱餐后出现右上腹阵发性绞痛，伴恶心，无寒战高热、无皮肤巩膜黄染，未行院外特殊治疗。发病以来饮食欠佳，睡眠一般，大小便无明显异常。', checked: true },
+      { key: 'lab', label: '辅助检查', val: '' },
+    ],
+    dailyCourse: [
+      { key: 'dailyRecord', label: '日常病程记录', max: 100, val: '患者今晨诉右上腹痛较前明显缓解，无发热、恶心呕吐，已恢复肛门排气。查体：腹平软，右上腹轻压痛，无反跳痛，Murphy征弱阳性，肠鸣音正常。今日暂按原抗感染及补液方案治疗，观察病情变化。' },
+    ],
+  },
+};
+
+function renderPaper() {
+  const el = document.getElementById('paperContent');
+  if (STATE.tab === 'discussion') {
+    const serialized = STATE.staff.filter(s => s.name || s.title).map(s => s.name && s.title ? `${s.name}（${s.title}）` : (s.name || s.title)).join('、');
+    el.innerHTML = `
+      <div class="paper-head">
+        <span class="paper-title">术前讨论记录</span>
+        <span class="paper-sub">示范：一体式人员胶囊 + 一键按职称排序 + 确认/取消</span>
+      </div>
+      <div class="field-row" data-key="participants">
+        <div class="field-label-row">
+          <span class="field-label">参加人员</span>
+          <div class="field-tools">
+            ${!STATE.staffEditing ? `<button class="tool-pill" onclick="STATE.staffEditing=true;renderPaper()">编辑人员</button>` : ''}
+            <button class="tool-pill" onclick="openTplModal()">模板</button>
+            <button class="tool-pill" onclick="toast('已复制')">复制</button>
+          </div>
+        </div>
+        ${STATE.staffEditing ? `
+          <div class="staff-editor">
+            <div class="staff-list">
+              ${STATE.staff.map((s, i) => `
+                <div class="staff-pill">
+                  <input value="${s.name}" placeholder="姓名" oninput="STATE.staff[${i}].name=this.value;markDirty()" />
+                  <select onchange="STATE.staff[${i}].title=this.value;markDirty()">
+                    <option value="">职称</option>
+                    ${TITLES.map(t => `<option value="${t}" ${s.title===t?'selected':''}>${t}</option>`).join('')}
+                  </select>
+                  <button class="rm-btn" title="移除" onclick="STATE.staff.splice(${i},1);renderPaper()">×</button>
+                </div>
+              `).join('')}
+            </div>
+            <div class="staff-actions">
+              <button class="btn btn-sm" onclick="STATE.staff.push({name:'',title:''});renderPaper()">+ 添加人员</button>
+              <button class="btn btn-sm" onclick="sortStaff()">按职称排序</button>
+              <button class="btn btn-sm btn-primary" onclick="STATE.staffEditing=false;renderPaper();toast('已切换为正常病历文字显示','success')">确认</button>
+              <button class="btn btn-sm btn-ghost" onclick="STATE.staffEditing=false;renderPaper()">取消</button>
+            </div>
+          </div>
+        ` : `<div class="field-value" contenteditable="true" data-placeholder="暂无人员">${serialized}</div>`}
+      </div>
+      <div class="field-row" data-key="diagnosis">
+        <div class="field-label-row"><span class="field-label">术前诊断</span></div>
+        <div class="field-value" contenteditable="true" oninput="markDirty()">1. 急性胆囊炎</div>
+      </div>
+      <div class="field-row" data-key="indication">
+        <div class="field-label-row"><span class="field-label">手术指征</span></div>
+        <div class="field-value" contenteditable="true" data-placeholder="点击直接输入，或悬停点击「单独生成」…" oninput="markDirty()"></div>
+      </div>
+    `;
+    return;
+  }
+
+  const rows = STATE.data[STATE.tab] || [];
+  const titleMap = { firstCourse: '首次病程记录', dailyCourse: '日常病程记录' };
+  el.innerHTML = `
+    <div class="paper-head">
+      <span class="paper-title">${titleMap[STATE.tab]}</span>
+      <span class="paper-sub">可直接点击文字编辑，观察右上角字数角标与「保存」橙色圆点</span>
+    </div>
+    ${rows.map((r, i) => `
+      <div class="field-row ${r.checked ? 'is-checked' : ''}" data-key="${r.key}">
+        <div class="field-label-row">
+          <span class="field-label">${r.label}</span>
+          ${r.max ? `<span class="char-badge ${r.val.length > r.max ? 'over' : ''}" id="cb-${r.key}">${r.val.length}/${r.max}</span>` : ''}
+          <div class="field-tools">
+            <label class="tool-pill tool-check"><input type="checkbox" ${r.checked ? 'checked' : ''} onchange="STATE.data['${STATE.tab}'][${i}].checked=this.checked;renderPaper()" />参考</label>
+            <button class="tool-pill" onclick="toast('单独生成「${r.label}」（示例）')">单独生成</button>
+            <button class="tool-pill" onclick="openTplModal()">模板</button>
+            <button class="tool-pill" onclick="toast('已复制「${r.label}」')">复制</button>
+          </div>
+        </div>
+        <div class="field-value" contenteditable="true" data-placeholder="点击输入「${r.label}」，或使用上方「单独生成」…"
+             oninput="onFieldInput('${STATE.tab}',${i},this.textContent)">${r.val}</div>
+      </div>
+    `).join('')}
+  `;
+}
+
+function onFieldInput(tab, idx, txt) {
+  const item = STATE.data[tab][idx];
+  item.val = txt;
+  markDirty();
+  if (item.max) {
+    const b = document.getElementById('cb-' + item.key);
+    if (b) {
+      b.textContent = `${txt.length}/${item.max}`;
+      b.classList.toggle('over', txt.length > item.max);
+    }
+  }
+}
+
+function sortStaff() {
+  const order = (t) => { const idx = TITLES.indexOf(t); return idx === -1 ? 99 : idx; };
+  STATE.staff.sort((a, b) => order(a.title) - order(b.title));
+  renderPaper();
+  toast('已按职称由高到低排序', 'success');
+}
+
+function switchTab(t) {
+  STATE.tab = t;
+  document.querySelectorAll('.type-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
+  renderPaper();
+}
+
+function markDirty() {
+  STATE.dirty = true;
+  document.getElementById('saveDd').classList.add('is-dirty');
+}
+function saveNow() {
+  STATE.dirty = false;
+  document.getElementById('saveDd').classList.remove('is-dirty');
+  toast('病历已保存', 'success');
+}
+
+function focusField(key) {
+  if (STATE.tab !== 'firstCourse') switchTab('firstCourse');
+  highlightTarget(key);
+  setTimeout(() => highlightTarget(''), 1600);
+}
+function highlightTarget(key) {
+  document.querySelectorAll('.field-row').forEach(r => r.classList.remove('is-targeted'));
+  document.getElementById('targetHint').textContent = key ? '已锁定联动' : '';
+  if (!key) return;
+  const row = document.querySelector(`.field-row[data-key="${key}"]`);
+  if (row) {
+    row.classList.add('is-targeted');
+    row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+}
+
+function pickDisease(li, name) {
+  document.querySelectorAll('.disease-list li').forEach(x => x.classList.remove('active'));
+  li.classList.add('active');
+  document.getElementById('diseasePill').textContent = name;
+}
+function filterTree(q) {
+  const s = q.trim().toLowerCase();
+  document.querySelectorAll('.disease-list li').forEach(li => {
+    li.style.display = !s || li.textContent.toLowerCase().includes(s) ? '' : 'none';
+  });
+}
+
+function toggleDd(id, e) {
+  e.stopPropagation();
+  const el = document.getElementById(id);
+  const was = el.classList.contains('open');
+  closeAllDd();
+  if (!was) el.classList.add('open');
+}
+function toggleDatePop(e) {
+  e.stopPropagation();
+  const el = document.getElementById('datePop');
+  const was = el.classList.contains('open');
+  closeAllDd();
+  if (!was) el.classList.add('open');
+}
+function closeAllDd() {
+  document.querySelectorAll('.dropdown.open, .date-popover-wrap.open').forEach(x => x.classList.remove('open'));
+}
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.dropdown') && !e.target.closest('.date-popover-wrap')) closeAllDd();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { closeAllDd(); closeModals(); }
+});
+
+function setNow() {
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  const s = `${d.getFullYear()}年${p(d.getMonth()+1)}月${p(d.getDate())}日 ${p(d.getHours())}:${p(d.getMinutes())}`;
+  document.getElementById('dateText').value = s;
+  document.getElementById('dateLabel').textContent = s;
+}
+function clearDate() {
+  document.getElementById('dateText').value = '';
+  document.getElementById('dateLabel').textContent = '设置记录时间';
+}
+function applyPicker(v) {
+  if (!v) return;
+  const [date, time] = v.split('T');
+  const [y, m, d] = date.split('-');
+  const s = `${y}年${m}月${d}日 ${time}`;
+  document.getElementById('dateText').value = s;
+  document.getElementById('dateLabel').textContent = s;
+}
+
+document.getElementById('toggleSidebar').onclick = () => document.getElementById('sidebar').classList.toggle('collapsed');
+function toggleChatPane() {
+  const c = document.getElementById('chatPane').classList.toggle('collapsed');
+  document.getElementById('toggleChat').classList.toggle('active', !c);
+}
+document.getElementById('toggleChat').onclick = toggleChatPane;
+
+function openTplModal() { document.getElementById('tplModal').classList.add('open'); }
+function openConfirm(t, msg) {
+  document.getElementById('cfTitle').textContent = t;
+  document.getElementById('cfText').textContent = msg;
+  document.getElementById('confirmModal').classList.add('open');
+}
+function closeModals() { document.querySelectorAll('.modal-overlay.open').forEach(m => m.classList.remove('open')); }
+
+function sendMock() {
+  const inp = document.getElementById('chatInput');
+  if (!inp.value.trim()) return;
+  inp.value = ''; inp.style.height = 'auto';
+  toast('已发送消息（预览示例）', 'success');
+}
+
+function toast(msg, type = 'info') {
+  const wrap = document.getElementById('toastWrap');
+  const t = document.createElement('div');
+  t.className = `toast ${type}`;
+  t.innerHTML = `<span>${msg}</span><button style="border:none;background:none;color:#94a3b8;font-size:15px" onclick="this.parentElement.remove()">×</button>`;
+  wrap.appendChild(t);
+  setTimeout(() => t.remove(), 2600);
+}
+
+renderPaper();
+</script>
+</body>
+</html>

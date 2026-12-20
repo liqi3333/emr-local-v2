@@ -12,6 +12,7 @@
  */
 import { store } from "../store.js";
 import { db } from "../db.js";
+import { icon } from "../utils/icons.js";
 
 export class DiseaseTree {
   constructor(containerEl) {
@@ -48,12 +49,16 @@ export class DiseaseTree {
         details.open = true;
       }
 
-      // ── Summary ──
+      // ── Summary (clean dot + chevron, no heavy colored block) ──
       const summary = document.createElement("summary");
-      summary.style.backgroundColor = cat.color || "#f5f5f5";
-      summary.style.color = cat.textColor || "#333";
-      summary.style.borderLeft = `4px solid ${cat.textColor || "#999"}`;
-      summary.textContent = `${cat.icon || ""} ${cat.name}`.trim();
+      const dotColor = cat.textColor || "#2563eb";
+      summary.innerHTML = `
+        ${icon('chevronRight', 12, 'cat-chevron')}
+        <span class="cat-dot" style="background:${dotColor}"></span>
+        <span class="cat-name"></span>
+        <span class="cat-count">${filtered.length}</span>
+      `;
+      summary.querySelector('.cat-name').textContent = cat.name || '';
       details.appendChild(summary);
 
       // ── Disease list ──

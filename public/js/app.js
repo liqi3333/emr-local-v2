@@ -187,11 +187,23 @@ function setupSettingsDropdown() {
   if (!dd || !btn) return;
   btn.addEventListener('click', (e) => {
     e.stopPropagation();
+    document.querySelectorAll('.dropdown.open, .date-popover-wrap.open').forEach(el => {
+      if (el !== dd) el.classList.remove('open');
+    });
     dd.classList.toggle('open');
   });
   document.addEventListener('click', (e) => {
-    if (!e.target.closest('.dropdown')) {
-      document.querySelectorAll('.dropdown.open').forEach(el => el.classList.remove('open'));
+    if (!e.target.closest('.dropdown') && !e.target.closest('.date-popover-wrap')) {
+      document.querySelectorAll('.dropdown.open, .date-popover-wrap.open').forEach(el => el.classList.remove('open'));
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    document.querySelectorAll('.dropdown.open, .date-popover-wrap.open').forEach(el => el.classList.remove('open'));
+    // Close top-most modal overlay on Escape
+    const overlays = document.querySelectorAll('#modalContainer .pm-modal-overlay, #modalContainer .modal-overlay');
+    if (overlays.length > 0) {
+      overlays[overlays.length - 1].remove();
     }
   });
 }

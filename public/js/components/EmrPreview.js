@@ -58,6 +58,19 @@ const STAFF_TITLES = [
   '护士长',
 ];
 const STAFF_TITLE_MATCH_ORDER = ['副主任医师', '主任医师', '主治医师', '住院医师', '护士长', '护士'];
+const FIELD_MAX_CHARS = {
+  chief: 20,
+  dailyRecord: 100,
+  postopDailyRecord: 100,
+};
+const STAFF_TITLE_RANK = {
+  '主任医师': 0,
+  '副主任医师': 1,
+  '主治医师': 2,
+  '住院医师': 3,
+  '护士长': 4,
+  '护士': 5,
+};
 const STAFF_MODERATOR_KEYS = new Set([
   'discussionModerator',
   'difficultModerator',
@@ -180,6 +193,25 @@ export class EmrPreview {
     this._datePickerEl = null;
     this._staffEditMode = new Set();
     this._staffConfirmedEmpty = new Set();
+    this._dirtyTypes = new Set();
+    this._saveSplitEl = null;
+    this._dateLabelEl = null;
+  }
+
+  _markDirty(typeId = store.state.activeType) {
+    if (!typeId) return;
+    this._dirtyTypes.add(typeId);
+    if (this._saveSplitEl && typeId === store.state.activeType) {
+      this._saveSplitEl.classList.add('is-dirty');
+    }
+  }
+
+  _clearDirty(typeId = store.state.activeType) {
+    if (!typeId) return;
+    this._dirtyTypes.delete(typeId);
+    if (this._saveSplitEl && typeId === store.state.activeType) {
+      this._saveSplitEl.classList.remove('is-dirty');
+    }
   }
 
   render() {
@@ -251,32 +283,53 @@ export class EmrPreview {
     const stickyHeader = document.createElement('div');
     stickyHeader.className = 'emr-sticky-header';
 
-    // Toolbar
+    // Toolbar (clean single-line with split save button & date capsule popover)
     const toolbar = document.createElement('div');
     toolbar.className = 'emr-toolbar';
+    const currentDTInit = store.getRecordDateTime(activeType);
+    const isDirty = this._dirtyTypes.has(activeType);
     toolbar.innerHTML = `
       <button class="btn-primary" data-action="regenerate">${icon('refresh', 14)}<span>重新生成</span></button>
-      <button data-action="save">${icon('save', 14)}<span>保存</span></button>
-      <button data-action="saveAs"><span>另存为</span></button>
+      <div class="split-btn dropdown${isDirty ? ' is-dirty' : ''}" id="emrSaveSplit">
+        <button type="button" class="btn-outline-primary btn-main" data-action="save"><span class="dirty-dot"></span>${icon('save', 14)}<span>保存</span></button>
+        <button type="button" class="btn-outline-primary btn-caret" data-action="toggleSave" title="更多保存选项">${icon('chevronDown', 12)}</button>
+        <div class="dropdown-menu dropdown-menu-left">
+          <button type="button" class="dropdown-item" data-action="save">保存当前记录</button>
+          <button type="button" class="dropdown-item" data-action="saveAs">另存为新记录</button>
+        </div>
+      </div>
       <button data-action="history">${icon('history', 14)}<span>历史</span></button>
       <button data-action="templates" title="另存整份为模板或套用已保存模板">${icon('bookmark', 14)}<span>模板</span></button>
       <div class="dropdown" id="emrExportDropdown">
-        <button type="button" data-action="toggleExport">${icon('download', 14)}<span>导出 ▾</span></button>
-        <div class="dropdown-menu">
+        <button type="button" data-action="toggleExport">${icon('download', 14)}<span>导出</span>${icon('chevronDown', 12)}</button>
+        <div class="dropdown-menu dropdown-menu-left">
           <button type="button" class="dropdown-item" data-action="printPdf">打印 / 导出 PDF</button>
           <button type="button" class="dropdown-item" data-action="export">导出 Markdown</button>
         </div>
       </div>
-      <div class="emr-datetime-bar">
-        ${icon('calendar', 13)}
-        <input type="text" id="emrDateText" class="emr-date-text" placeholder="记录时间（可手输或右侧选择）" />
-        <input type="datetime-local" id="emrDatePicker" class="emr-date-picker" title="选择精确到年月日几时几分" />
-        <button type="button" class="emr-date-btn" data-dt-action="now" title="填入当前时间">此刻</button>
-        <button type="button" class="emr-date-btn" data-dt-action="clear" title="清空记录时间">✕</button>
+      <div class="toolbar-spacer"></div>
+      <div class="date-popover-wrap" id="emrDatePopover">
+        <button type="button" class="date-capsule" data-dt-action="toggle" title="设置记录日期时间">
+          ${icon('calendar', 13)}
+          <span id="emrDateLabel">${_escapeHtml(currentDTInit || '设置时间')}</span>
+        </button>
+        <div class="date-popover">
+          <label class="date-popover-label" for="emrDateText">记录日期时间（可手输）</label>
+          <input type="text" id="emrDateText" class="emr-date-text" placeholder="如：2026年12月20日 15时55分" />
+          <label class="date-popover-label" for="emrDatePicker">快速选择</label>
+          <input type="datetime-local" id="emrDatePicker" class="emr-date-picker" title="选择精确到年月日几时几分" />
+          <div class="date-popover-actions">
+            <button type="button" class="emr-date-btn" data-dt-action="clear">清空</button>
+            <button type="button" class="emr-date-btn" data-dt-action="now">此刻</button>
+            <button type="button" class="emr-date-btn is-primary" data-dt-action="done">完成</button>
+          </div>
+        </div>
       </div>
       <span class="emr-generating" hidden></span>
     `;
     this._progressEl = toolbar.querySelector('.emr-generating');
+    this._saveSplitEl = toolbar.querySelector('#emrSaveSplit');
+    this._dateLabelEl = toolbar.querySelector('#emrDateLabel');
     stickyHeader.appendChild(toolbar);
 
     // Dynamic selected-reference bar (shows checked items across all tabs)
@@ -289,14 +342,29 @@ export class EmrPreview {
     const currentDT = store.getRecordDateTime(activeType);
     const dateTextEl = toolbar.querySelector('#emrDateText');
     const datePickerEl = toolbar.querySelector('#emrDatePicker');
+    const datePopWrap = toolbar.querySelector('#emrDatePopover');
+    const syncDateLabel = (val) => {
+      if (this._dateLabelEl) this._dateLabelEl.textContent = (val || '').trim() || '设置时间';
+    };
     this._dateTextEl = dateTextEl;
     this._datePickerEl = datePickerEl;
     dateTextEl.value = currentDT;
     datePickerEl.value = _toDatetimeLocalValue(currentDT);
 
+    toolbar.querySelector('[data-dt-action="toggle"]').addEventListener('click', (e) => {
+      e.stopPropagation();
+      const wasOpen = datePopWrap.classList.contains('open');
+      toolbar.querySelectorAll('.dropdown.open').forEach(d => d.classList.remove('open'));
+      datePopWrap.classList.toggle('open', !wasOpen);
+    });
+    toolbar.querySelector('[data-dt-action="done"]').addEventListener('click', () => {
+      datePopWrap.classList.remove('open');
+    });
     dateTextEl.addEventListener('input', () => {
       store.setRecordDateTime(activeType, dateTextEl.value);
       datePickerEl.value = _toDatetimeLocalValue(dateTextEl.value);
+      syncDateLabel(dateTextEl.value);
+      this._markDirty(activeType);
     });
     datePickerEl.addEventListener('change', () => {
       if (!datePickerEl.value) return;
@@ -305,6 +373,8 @@ export class EmrPreview {
         const formatted = _formatDateTimeCN(d);
         dateTextEl.value = formatted;
         store.setRecordDateTime(activeType, formatted);
+        syncDateLabel(formatted);
+        this._markDirty(activeType);
       }
     });
     toolbar.querySelector('[data-dt-action="now"]').addEventListener('click', () => {
@@ -313,11 +383,15 @@ export class EmrPreview {
       dateTextEl.value = formatted;
       datePickerEl.value = _toDatetimeLocalValue(formatted);
       store.setRecordDateTime(activeType, formatted);
+      syncDateLabel(formatted);
+      this._markDirty(activeType);
     });
     toolbar.querySelector('[data-dt-action="clear"]').addEventListener('click', () => {
       dateTextEl.value = '';
       datePickerEl.value = '';
       store.setRecordDateTime(activeType, '');
+      syncDateLabel('');
+      this._markDirty(activeType);
     });
 
     container.appendChild(stickyHeader);
@@ -329,11 +403,21 @@ export class EmrPreview {
       const action = btn.dataset.action;
       if (action === 'toggleExport') {
         e.stopPropagation();
-        const dd = toolbar.querySelector('#emrExportDropdown');
-        dd?.classList.toggle('open');
+        datePopWrap.classList.remove('open');
+        toolbar.querySelector('#emrSaveSplit')?.classList.remove('open');
+        toolbar.querySelector('#emrExportDropdown')?.classList.toggle('open');
+        return;
+      }
+      if (action === 'toggleSave') {
+        e.stopPropagation();
+        datePopWrap.classList.remove('open');
+        toolbar.querySelector('#emrExportDropdown')?.classList.remove('open');
+        toolbar.querySelector('#emrSaveSplit')?.classList.toggle('open');
         return;
       }
       toolbar.querySelector('#emrExportDropdown')?.classList.remove('open');
+      toolbar.querySelector('#emrSaveSplit')?.classList.remove('open');
+      datePopWrap.classList.remove('open');
       if (action === 'regenerate') this._regenerate();
       else if (action === 'save') this._saveRecord();
       else if (action === 'saveAs') this._saveAsNew();
@@ -397,6 +481,15 @@ export class EmrPreview {
       labelText.className = 'label-text';
       labelText.textContent = field.label;
       labelDiv.appendChild(labelText);
+
+      const maxChars = FIELD_MAX_CHARS[field.key];
+      let charBadgeEl = null;
+      if (maxChars) {
+        charBadgeEl = document.createElement('span');
+        charBadgeEl.className = 'char-badge' + (value.length > maxChars ? ' over' : '');
+        charBadgeEl.textContent = `${value.length}/${maxChars}`;
+        labelDiv.appendChild(charBadgeEl);
+      }
 
       const toolsDiv = document.createElement('div');
       toolsDiv.className = 'field-tools';
@@ -469,10 +562,19 @@ export class EmrPreview {
         const valueDiv = document.createElement('div');
         valueDiv.className = 'value';
         valueDiv.contentEditable = 'true';
+        valueDiv.dataset.placeholder = `点击直接编辑「${field.label}」，或悬停点击「单独生成」…`;
         valueDiv.textContent = value;
         if (!data) {
           valueDiv.classList.add('value-empty');
         }
+        valueDiv.addEventListener('input', () => {
+          this._markDirty(activeType);
+          if (charBadgeEl && maxChars) {
+            const len = (valueDiv.textContent || '').length;
+            charBadgeEl.textContent = `${len}/${maxChars}`;
+            charBadgeEl.classList.toggle('over', len > maxChars);
+          }
+        });
         valueDiv.addEventListener('blur', () => {
           const newValue = valueDiv.textContent || '';
           const current = store.getActiveTypeData() || {};
@@ -608,6 +710,25 @@ export class EmrPreview {
         lastInput?.focus();
       });
       actionsBar.appendChild(addBtn);
+
+      const sortBtn = document.createElement('button');
+      sortBtn.type = 'button';
+      sortBtn.className = 'staff-sort-btn';
+      sortBtn.textContent = '按职称排序';
+      sortBtn.title = '按 主任→副主任→主治→住院→护士长→护士 自动排序';
+      sortBtn.addEventListener('click', () => {
+        const rows = Array.from(listEl.querySelectorAll('.staff-row')).map((row) => ({
+          name: row.querySelector('.staff-name-input')?.value || '',
+          title: row.querySelector('.staff-title-select')?.value || '',
+        }));
+        rows.sort((a, b) => (STAFF_TITLE_RANK[a.title] ?? 99) - (STAFF_TITLE_RANK[b.title] ?? 99));
+        listEl.innerHTML = '';
+        rows.forEach((item) => appendRow(item));
+        commit();
+        this._markDirty(activeType);
+        store.toast('success', '已按职称由高到低排序');
+      });
+      actionsBar.appendChild(sortBtn);
     }
 
     const confirmBtn = document.createElement('button');
@@ -625,12 +746,24 @@ export class EmrPreview {
       }
       const current = store.getActiveTypeData() || {};
       if ((current[field.key] || '') !== serialized) {
+        this._markDirty(activeType);
         store.setTypeData(activeType, { ...current, [field.key]: serialized });
       } else {
         this._renderActiveType();
       }
     });
     actionsBar.appendChild(confirmBtn);
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'staff-cancel-btn';
+    cancelBtn.textContent = '取消';
+    cancelBtn.addEventListener('click', () => {
+      this._staffEditMode.delete(field.key);
+      if (!value) this._staffConfirmedEmpty.add(field.key);
+      this._renderActiveType();
+    });
+    actionsBar.appendChild(cancelBtn);
     wrapper.appendChild(actionsBar);
 
     return wrapper;
@@ -646,6 +779,9 @@ export class EmrPreview {
     const currentDT = store.getRecordDateTime(store.state.activeType);
     if (this._dateTextEl.value !== currentDT) {
       this._dateTextEl.value = currentDT;
+    }
+    if (this._dateLabelEl) {
+      this._dateLabelEl.textContent = (currentDT || '').trim() || '设置时间';
     }
     const pickerVal = _toDatetimeLocalValue(currentDT);
     if (this._datePickerEl.value !== pickerVal) {
@@ -728,15 +864,30 @@ export class EmrPreview {
     for (const item of items) {
       const chip = document.createElement('span');
       chip.className = 'emr-ref-chip' + (item.isCurrent ? ' is-current' : '') + (!item.hasVal ? ' is-empty' : '');
-      chip.title = item.hasVal ? `${item.typeLabel} · ${item.fieldLabel}` : `${item.typeLabel} · ${item.fieldLabel}（当前为空）`;
+      chip.title = item.hasVal ? `点击定位到 ${item.typeLabel} · ${item.fieldLabel}` : `${item.typeLabel} · ${item.fieldLabel}（当前为空）`;
+      chip.style.cursor = 'pointer';
       chip.appendChild(document.createTextNode(`${item.typeLabel} · ${item.fieldLabel}${item.hasVal ? '' : '(空)'}`));
+      chip.addEventListener('click', () => {
+        if (store.state.activeType !== item.typeId) {
+          store.setActiveType(item.typeId);
+        }
+        requestAnimationFrame(() => {
+          const targetEl = this.el.querySelector(`.emr-section[data-field="${CSS.escape(item.fieldKey)}"]`);
+          if (targetEl) {
+            targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            targetEl.classList.add('is-targeted');
+            setTimeout(() => targetEl.classList.remove('is-targeted'), 1600);
+          }
+        });
+      });
 
       const rmBtn = document.createElement('button');
       rmBtn.type = 'button';
       rmBtn.className = 'emr-ref-chip-rm';
       rmBtn.textContent = '×';
       rmBtn.title = '取消勾选此项';
-      rmBtn.addEventListener('click', () => {
+      rmBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
         store.toggleContextField(item.typeId, item.fieldKey);
       });
       chip.appendChild(rmBtn);
@@ -989,6 +1140,7 @@ export class EmrPreview {
 
       const savedId = await db.saveRecord(record);
       store.setState({ currentRecordId: savedId });
+      this._clearDirty(activeType);
       store.toast('success', '病历已保存');
     } catch (err) {
       store.toast('error', '保存失败: ' + err.message);
@@ -1307,7 +1459,7 @@ export class EmrPreview {
     const overlay = document.createElement('div');
     overlay.className = 'pm-modal-overlay';
     overlay.innerHTML = `
-      <div class="pm-modal pm-modal-lg tpl-modal">
+      <div class="pm-modal tpl-modal">
         <div class="pm-modal-header">
           <h3>${_escapeHtml(opts.title)}</h3>
           <button class="pm-modal-close" aria-label="关闭">×</button>
@@ -1321,7 +1473,10 @@ export class EmrPreview {
               <button type="button" id="tplSaveBtn" class="btn-primary">保存为模板</button>
             </div>
           </div>
-          <div class="tpl-list-header">已保存模板</div>
+          <div class="tpl-list-header-row">
+            <span class="tpl-list-header">已保存模板</span>
+            <input type="text" id="tplSearchInput" class="tpl-search-input" placeholder="搜索模板…" />
+          </div>
           <div id="tplListContainer" class="tpl-list-container">
             <div class="tpl-empty">加载中...</div>
           </div>
@@ -1342,21 +1497,23 @@ export class EmrPreview {
 
     const listEl = overlay.querySelector('#tplListContainer');
     const nameInput = overlay.querySelector('#tplNameInput');
+    const searchInput = overlay.querySelector('#tplSearchInput');
     const saveBtn = overlay.querySelector('#tplSaveBtn');
+    let cachedItems = [];
 
-    const loadList = async () => {
-      try {
-        const res = await api.listCustomTemplates({
-          scope: opts.scope,
-          typeId: opts.typeId,
-          fieldKey: opts.fieldKey,
-        });
-        const items = res.templates || [];
-        if (items.length === 0) {
-          listEl.innerHTML = '<div class="tpl-empty">暂无已保存的模板</div>';
-          return;
-        }
-        listEl.innerHTML = items.map((tpl) => `
+    const renderList = () => {
+      const q = (searchInput?.value || '').trim().toLowerCase();
+      const filtered = q
+        ? cachedItems.filter((tpl) => {
+            const meta = String(opts.renderItemMeta(tpl) || '').toLowerCase();
+            return String(tpl.name || '').toLowerCase().includes(q) || meta.includes(q);
+          })
+        : cachedItems;
+      if (filtered.length === 0) {
+        listEl.innerHTML = `<div class="tpl-empty">${q ? '未找到匹配的模板' : '暂无已保存的模板'}</div>`;
+        return;
+      }
+      listEl.innerHTML = filtered.map((tpl) => `
           <div class="tpl-item" data-id="${_escapeHtml(tpl.id)}">
             <div class="tpl-item-main">
               <div class="tpl-item-name">${_escapeHtml(tpl.name)}</div>
@@ -1369,27 +1526,40 @@ export class EmrPreview {
           </div>
         `).join('');
 
-        items.forEach((tpl) => {
-          const rowEl = listEl.querySelector(`.tpl-item[data-id="${CSS.escape(tpl.id)}"]`);
-          rowEl?.querySelector('.tpl-apply-btn')?.addEventListener('click', () => {
-            opts.onApply(tpl);
-            close();
-          });
-          rowEl?.querySelector('.tpl-del-btn')?.addEventListener('click', async () => {
-            const ok = await _confirmDelete(
-              '确认删除模板',
-              `确定要删除模板「${_escapeHtml(tpl.name)}」吗？<br/>此操作无法恢复。`,
-            );
-            if (!ok) return;
-            try {
-              await api.deleteCustomTemplate(tpl.id);
-              store.toast('success', `已删除模板「${tpl.name}」`);
-              await loadList();
-            } catch (err) {
-              store.toast('error', '删除失败: ' + err.message);
-            }
-          });
+      filtered.forEach((tpl) => {
+        const rowEl = listEl.querySelector(`.tpl-item[data-id="${CSS.escape(tpl.id)}"]`);
+        rowEl?.querySelector('.tpl-apply-btn')?.addEventListener('click', () => {
+          opts.onApply(tpl);
+          close();
         });
+        rowEl?.querySelector('.tpl-del-btn')?.addEventListener('click', async () => {
+          const ok = await _confirmDelete(
+            '确认删除模板',
+            `确定要删除模板「${_escapeHtml(tpl.name)}」吗？<br/>此操作无法恢复。`,
+          );
+          if (!ok) return;
+          try {
+            await api.deleteCustomTemplate(tpl.id);
+            store.toast('success', `已删除模板「${tpl.name}」`);
+            await loadList();
+          } catch (err) {
+            store.toast('error', '删除失败: ' + err.message);
+          }
+        });
+      });
+    };
+
+    searchInput?.addEventListener('input', renderList);
+
+    const loadList = async () => {
+      try {
+        const res = await api.listCustomTemplates({
+          scope: opts.scope,
+          typeId: opts.typeId,
+          fieldKey: opts.fieldKey,
+        });
+        cachedItems = res.templates || [];
+        renderList();
       } catch (err) {
         listEl.innerHTML = `<div class="tpl-empty">加载失败: ${_escapeHtml(err.message)}</div>`;
       }

@@ -124,7 +124,9 @@
           <div class="pane-header">
             <span>AI 病历助手</span>
             <span class="badge" id="chatCount">0 条</span>
-            <button type="button" class="chat-clear-btn" id="btnClearChat" title="清空当前对话记录">清空</button>
+            <button type="button" class="chat-clear-btn" id="btnClearChat" title="清空当前对话记录">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+            </button>
             <button type="button" class="chat-collapse-btn" id="btnCollapseChat" title="收起 AI 对话">»</button>
           </div>
           <div class="pane-content" id="chatMessages" style="display:flex;flex-direction:column;">
@@ -135,8 +137,14 @@
           </div>
           <div class="chat-input-area">
             <div class="chat-composer-wrap">
-              <textarea id="chatInput" rows="1" placeholder="输入病情资料或修改要求（Enter 发送，Shift+Enter 换行）" disabled></textarea>
-              <button class="btn-send" id="btnSend" disabled>发送</button>
+              <div class="chat-composer-row">
+                <textarea id="chatInput" rows="1" placeholder="输入病情资料或修改要求…" disabled></textarea>
+                <button class="btn-send" id="btnSend" disabled>发送</button>
+              </div>
+              <div class="chat-composer-meta">
+                <span>Enter 发送 · Shift+Enter 换行</span>
+                <span class="chat-ctx-pill" id="chatCtxPill" title="当前已勾选参考项数量">0 项参考</span>
+              </div>
             </div>
           </div>
         </aside>
