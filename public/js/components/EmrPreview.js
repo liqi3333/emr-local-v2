@@ -196,6 +196,56 @@ export class EmrPreview {
     this._dirtyTypes = new Set();
     this._saveSplitEl = null;
     this._dateLabelEl = null;
+    this._viewMode = 'doc';       // 'doc' | 'review'
+    this._reviewIdx = 0;
+    this._selectedFieldKey = '';
+    this._fieldStatus = new Map(); // `${typeId}:${fieldKey}` -> 'ai' | 'me' | 'done'
+    this._inspAccOpen = { ref: true };
+  }
+
+  _getFieldStatus(typeId, key, val) {
+    const hasVal = !!(val && String(val).trim());
+    if (!hasVal) return { k: 'empty', text: '未填写', cls: '' };
+    const st = this._fieldStatus.get(`${typeId}:${key}`);
+    if (st === 'done') return { k: 'done', text: '已确认', cls: 'done' };
+    if (st === 'ai') return { k: 'ai', text: 'AI 草稿 · 待审核', cls: 'ai' };
+    return { k: 'me', text: '已编辑 · 待确认', cls: 'me' };
+  }
+
+  _setFieldStatus(typeId, key, status) {
+    this._fieldStatus.set(`${typeId}:${key}`, status);
+  }
+
+  toggleReviewMode() {
+    this._viewMode = this._viewMode === 'doc' ? 'review' : 'doc';
+    this._reviewIdx = 0;
+    this._renderActiveType();
+  }
+
+  focusField(fieldKey) {
+    this._viewMode = 'doc';
+    this._selectedFieldKey = fieldKey;
+    this._renderActiveType();
+    requestAnimationFrame(() => {
+      const el = this.el?.querySelector(`.emr-section[data-field="${CSS.escape(fieldKey)}"]`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.classList.add('is-targeted');
+        setTimeout(() => el.classList.remove('is-targeted'), 1600);
+      }
+      this.renderFieldInspector();
+    });
+  }
+
+  _selectField(fieldKey, syncDomOnly = false) {
+    if (this._selectedFieldKey === fieldKey) return;
+    this._selectedFieldKey = fieldKey;
+    if (syncDomOnly && this.el) {
+      this.el.querySelectorAll('.emr-section.is-selected').forEach(el => el.classList.remove('is-selected'));
+      const cur = this.el.querySelector(`.emr-section[data-field="${CSS.escape(fieldKey)}"]`);
+      cur?.classList.add('is-selected');
+    }
+    this.renderFieldInspector();
   }
 
   _markDirty(typeId = store.state.activeType) {
@@ -204,6 +254,11 @@ export class EmrPreview {
     if (this._saveSplitEl && typeId === store.state.activeType) {
       this._saveSplitEl.classList.add('is-dirty');
     }
+    const hint = document.getElementById('v3SaveHint');
+    if (hint && typeId === store.state.activeType) {
+      hint.classList.add('is-dirty');
+      hint.textContent = '● 待保存';
+    }
   }
 
   _clearDirty(typeId = store.state.activeType) {
@@ -211,6 +266,13 @@ export class EmrPreview {
     this._dirtyTypes.delete(typeId);
     if (this._saveSplitEl && typeId === store.state.activeType) {
       this._saveSplitEl.classList.remove('is-dirty');
+    }
+    const hint = document.getElementById('v3SaveHint');
+    if (hint && typeId === store.state.activeType) {
+      hint.classList.remove('is-dirty');
+      const d = new Date();
+      const pad = (n) => String(n).padStart(2, '0');
+      hint.textContent = `● 已保存 ${pad(d.getHours())}:${pad(d.getMinutes())}`;
     }
   }
 
@@ -289,24 +351,11 @@ export class EmrPreview {
     const currentDTInit = store.getRecordDateTime(activeType);
     const isDirty = this._dirtyTypes.has(activeType);
     toolbar.innerHTML = `
-      <button class="btn-primary" data-action="regenerate">${icon('refresh', 14)}<span>重新生成</span></button>
-      <div class="split-btn dropdown${isDirty ? ' is-dirty' : ''}" id="emrSaveSplit">
-        <button type="button" class="btn-outline-primary btn-main" data-action="save"><span class="dirty-dot"></span>${icon('save', 14)}<span>保存</span></button>
-        <button type="button" class="btn-outline-primary btn-caret" data-action="toggleSave" title="更多保存选项">${icon('chevronDown', 12)}</button>
-        <div class="dropdown-menu dropdown-menu-left">
-          <button type="button" class="dropdown-item" data-action="save">保存当前记录</button>
-          <button type="button" class="dropdown-item" data-action="saveAs">另存为新记录</button>
-        </div>
+      <div class="v3-mode-seg" role="tablist">
+        <button type="button" class="${this._viewMode === 'doc' ? 'active' : ''}" data-action="modeDoc">文档</button>
+        <button type="button" class="${this._viewMode === 'review' ? 'active' : ''}" data-action="modeReview">逐项审核</button>
       </div>
-      <button data-action="history">${icon('history', 14)}<span>历史</span></button>
-      <button data-action="templates" title="另存整份为模板或套用已保存模板">${icon('bookmark', 14)}<span>模板</span></button>
-      <div class="dropdown" id="emrExportDropdown">
-        <button type="button" data-action="toggleExport">${icon('download', 14)}<span>导出</span>${icon('chevronDown', 12)}</button>
-        <div class="dropdown-menu dropdown-menu-left">
-          <button type="button" class="dropdown-item" data-action="printPdf">打印 / 导出 PDF</button>
-          <button type="button" class="dropdown-item" data-action="export">导出 Markdown</button>
-        </div>
-      </div>
+      <span class="v3-save-hint${isDirty ? ' is-dirty' : ''}" id="v3SaveHint">${isDirty ? '● 待保存' : '● 已就绪'}</span>
       <div class="toolbar-spacer"></div>
       <div class="date-popover-wrap" id="emrDatePopover">
         <button type="button" class="date-capsule" data-dt-action="toggle" title="设置记录日期时间">
@@ -323,6 +372,25 @@ export class EmrPreview {
             <button type="button" class="emr-date-btn" data-dt-action="now">此刻</button>
             <button type="button" class="emr-date-btn is-primary" data-dt-action="done">完成</button>
           </div>
+        </div>
+      </div>
+      <div class="split-btn dropdown${isDirty ? ' is-dirty' : ''}" id="emrSaveSplit">
+        <button type="button" class="btn-main" data-action="save"><span class="dirty-dot"></span>${icon('save', 14)}<span>保存</span></button>
+        <button type="button" class="btn-caret" data-action="toggleSave" title="更多保存选项">${icon('chevronDown', 12)}</button>
+        <div class="dropdown-menu">
+          <button type="button" class="dropdown-item" data-action="save">保存当前记录</button>
+          <button type="button" class="dropdown-item" data-action="saveAs">另存为新记录</button>
+        </div>
+      </div>
+      <button data-action="templates" title="另存整份为模板或套用已保存模板">${icon('bookmark', 14)}<span>模板</span></button>
+      <button class="btn-primary" data-action="regenerate">${icon('refresh', 14)}<span>重新生成</span></button>
+      <div class="dropdown" id="emrExportDropdown">
+        <button type="button" data-action="toggleExport">${icon('download', 14)}<span>导出</span>${icon('chevronDown', 12)}</button>
+        <div class="dropdown-menu">
+          <button type="button" class="dropdown-item" data-action="printPdf">打印 / 导出 PDF</button>
+          <button type="button" class="dropdown-item" data-action="export">导出 Markdown</button>
+          <div class="dropdown-divider"></div>
+          <button type="button" class="dropdown-item" data-action="history">查看保存历史</button>
         </div>
       </div>
       <span class="emr-generating" hidden></span>
@@ -418,7 +486,14 @@ export class EmrPreview {
       toolbar.querySelector('#emrExportDropdown')?.classList.remove('open');
       toolbar.querySelector('#emrSaveSplit')?.classList.remove('open');
       datePopWrap.classList.remove('open');
-      if (action === 'regenerate') this._regenerate();
+      if (action === 'modeDoc') {
+        this._viewMode = 'doc';
+        this._renderActiveType();
+      } else if (action === 'modeReview') {
+        this._viewMode = 'review';
+        this._reviewIdx = 0;
+        this._renderActiveType();
+      } else if (action === 'regenerate') this._regenerate();
       else if (action === 'save') this._saveRecord();
       else if (action === 'saveAs') this._saveAsNew();
       else if (action === 'history') this._showHistory();
@@ -427,9 +502,102 @@ export class EmrPreview {
       else if (action === 'export') this._exportMarkdown();
     });
 
+    // Ensure a valid selected field for the inspector
+    const enabledFields = (typeConfig.fields || []).filter(f => f.enabled !== false);
+    if (!this._selectedFieldKey || !enabledFields.some(f => f.key === this._selectedFieldKey)) {
+      this._selectedFieldKey = enabledFields[0]?.key || '';
+    }
+
     // Paper scroll area + centered white sheet
     const paperScroll = document.createElement('div');
     paperScroll.className = 'emr-paper-scroll';
+
+    // Focused Review Mode
+    if (this._viewMode === 'review' && enabledFields.length > 0) {
+      const idx = Math.max(0, Math.min(this._reviewIdx, enabledFields.length - 1));
+      this._reviewIdx = idx;
+      const rf = enabledFields[idx];
+      this._selectedFieldKey = rf.key;
+      const rVal = data ? _normalizeValue(data[rf.key]) : '';
+      const rSt = this._getFieldStatus(activeType, rf.key, rVal);
+      const pct = ((idx + 1) / enabledFields.length) * 100;
+
+      const wrap = document.createElement('div');
+      wrap.className = 'v3-review-sheet';
+      wrap.innerHTML = `
+        <div class="v3-review-meta">
+          <span>${_escapeHtml(typeConfig.label)} · 逐项审核</span>
+          <span>第 ${idx + 1} / ${enabledFields.length} 项</span>
+        </div>
+        <div class="v3-review-bar"><div style="width:${pct}%"></div></div>
+        <div class="v3-review-card">
+          <div class="v3-review-head">
+            <span class="v3-review-title">${_escapeHtml(rf.label)}</span>
+            <span class="v3-status-pill ${rSt.cls}">${_escapeHtml(rSt.text)}</span>
+          </div>
+          <textarea class="v3-review-textarea" rows="8" placeholder="这一项还没有内容，可点击下方「单独生成」或直接输入…"></textarea>
+          <div class="v3-review-foot">
+            <button type="button" class="v3-rbtn" data-rv="prev" ${idx === 0 ? 'disabled' : ''}>上一项</button>
+            <button type="button" class="v3-rbtn ghost" data-rv="gen">单独生成</button>
+            <button type="button" class="v3-rbtn ghost" data-rv="skip">跳过</button>
+            <button type="button" class="v3-rbtn primary" data-rv="ok">${idx + 1 >= enabledFields.length ? '确认并完成' : '确认并继续'}</button>
+          </div>
+        </div>
+      `;
+      const ta = wrap.querySelector('.v3-review-textarea');
+      ta.value = rVal;
+      ta.addEventListener('input', () => {
+        this._markDirty(activeType);
+        this._setFieldStatus(activeType, rf.key, 'me');
+      });
+      ta.addEventListener('blur', () => {
+        const cur = store.getActiveTypeData() || {};
+        if ((cur[rf.key] || '') !== ta.value) {
+          store.setTypeData(activeType, { ...cur, [rf.key]: ta.value });
+        }
+      });
+      wrap.querySelector('[data-rv="prev"]')?.addEventListener('click', () => {
+        const cur = store.getActiveTypeData() || {};
+        if ((cur[rf.key] || '') !== ta.value) store.setTypeData(activeType, { ...cur, [rf.key]: ta.value });
+        this._reviewIdx = Math.max(0, idx - 1);
+        this._renderActiveType();
+      });
+      wrap.querySelector('[data-rv="gen"]')?.addEventListener('click', () => {
+        this._regenerateField(rf.key, rf.label);
+      });
+      wrap.querySelector('[data-rv="skip"]')?.addEventListener('click', () => {
+        if (idx + 1 >= enabledFields.length) {
+          this._viewMode = 'doc';
+          this._reviewIdx = 0;
+        } else {
+          this._reviewIdx = idx + 1;
+        }
+        this._renderActiveType();
+      });
+      wrap.querySelector('[data-rv="ok"]')?.addEventListener('click', () => {
+        const cur = store.getActiveTypeData() || {};
+        const nextVal = ta.value;
+        if (nextVal.trim()) this._setFieldStatus(activeType, rf.key, 'done');
+        if ((cur[rf.key] || '') !== nextVal) {
+          this._markDirty(activeType);
+          store.setTypeData(activeType, { ...cur, [rf.key]: nextVal });
+        }
+        if (idx + 1 >= enabledFields.length) {
+          this._viewMode = 'doc';
+          this._reviewIdx = 0;
+          store.toast('success', '已完成全部逐项审核');
+        } else {
+          this._reviewIdx = idx + 1;
+        }
+        this._renderActiveType();
+      });
+
+      paperScroll.appendChild(wrap);
+      container.appendChild(paperScroll);
+      this.renderFieldInspector();
+      return;
+    }
+
     const paperSheet = document.createElement('div');
     paperSheet.className = 'emr-paper-sheet';
 
@@ -452,6 +620,44 @@ export class EmrPreview {
     }
     paperSheet.appendChild(titleRow);
 
+    // Patient metadata subtitle line (v3 editorial header)
+    const pt = store.state.currentPatient || {};
+    const metaParts = [
+      pt.name || '',
+      [pt.gender, pt.age ? `${pt.age}岁` : ''].filter(Boolean).join(' · '),
+      pt.bedNo ? `${pt.bedNo}床` : '',
+      pt.inpatientNo ? `住院号 ${pt.inpatientNo}` : '',
+      disease ? `病种：${disease}` : '',
+      currentDTInit || '',
+    ].filter(Boolean);
+    if (metaParts.length > 0) {
+      const metaEl = document.createElement('div');
+      metaEl.className = 'v3-doc-meta';
+      metaEl.textContent = metaParts.join(' · ');
+      paperSheet.appendChild(metaEl);
+    }
+
+    // Segmented completion progress bar (已确认 / AI 草稿 / 待确认 / 未填写)
+    if (enabledFields.length > 0) {
+      const statuses = enabledFields.map(f => this._getFieldStatus(activeType, f.key, data ? _normalizeValue(data[f.key]) : ''));
+      const nDone = statuses.filter(s => s.k === 'done').length;
+      const nAi = statuses.filter(s => s.k === 'ai').length;
+      const nMe = statuses.filter(s => s.k === 'me').length;
+      const nEmp = statuses.filter(s => s.k === 'empty').length;
+      const tot = enabledFields.length || 1;
+      const progRow = document.createElement('div');
+      progRow.className = 'v3-prog-row';
+      progRow.innerHTML = `
+        <div class="v3-prog-track">
+          <span class="s-done" style="width:${nDone / tot * 100}%"></span>
+          <span class="s-ai" style="width:${nAi / tot * 100}%"></span>
+          <span class="s-me" style="width:${nMe / tot * 100}%"></span>
+        </div>
+        <span class="v3-prog-label">${nDone} 项已确认 · ${nAi} 项 AI 草稿 · ${nMe} 项待确认 · ${nEmp} 项未填写</span>
+      `;
+      paperSheet.appendChild(progRow);
+    }
+
     // Render fields from registry
     const content = document.createElement('div');
     content.className = 'emr-content';
@@ -470,10 +676,16 @@ export class EmrPreview {
       if (field.enabled === false) continue;
       const value = data ? _normalizeValue(data[field.key]) : '';
       const isChecked = selectedSet.has(field.key);
+      const st = this._getFieldStatus(activeType, field.key, value);
+      const isSelected = this._selectedFieldKey === field.key;
 
       const section = document.createElement('div');
-      section.className = 'emr-section' + (isChecked ? ' is-checked' : '');
+      section.className = 'emr-section'
+        + (isChecked ? ' is-checked' : '')
+        + (st.k === 'ai' ? ' is-ai' : '')
+        + (isSelected ? ' is-selected' : '');
       section.dataset.field = field.key;
+      section.addEventListener('click', () => this._selectField(field.key, true));
 
       const labelDiv = document.createElement('div');
       labelDiv.className = 'label';
@@ -481,6 +693,11 @@ export class EmrPreview {
       labelText.className = 'label-text';
       labelText.textContent = field.label;
       labelDiv.appendChild(labelText);
+
+      const stBadge = document.createElement('span');
+      stBadge.className = `v3-status-pill ${st.cls}`;
+      stBadge.textContent = st.text;
+      labelDiv.appendChild(stBadge);
 
       const maxChars = FIELD_MAX_CHARS[field.key];
       let charBadgeEl = null;
@@ -532,6 +749,21 @@ export class EmrPreview {
       });
       toolsDiv.appendChild(tplBtn);
 
+      if (st.k === 'ai' || st.k === 'me') {
+        const okBtn = document.createElement('button');
+        okBtn.type = 'button';
+        okBtn.className = 'field-gen-btn field-ok-btn';
+        okBtn.textContent = '确认';
+        okBtn.title = `标记「${field.label}」为已确认`;
+        okBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this._setFieldStatus(activeType, field.key, 'done');
+          this._renderActiveType();
+          store.toast('success', `已确认「${field.label}」`);
+        });
+        toolsDiv.appendChild(okBtn);
+      }
+
       const isStaffField = STAFF_FIELD_KEYS.has(field.key);
       const showStaffEditor = isStaffField && (
         this._staffEditMode.has(field.key) || (!value && !this._staffConfirmedEmpty.has(field.key))
@@ -567,8 +799,12 @@ export class EmrPreview {
         if (!data) {
           valueDiv.classList.add('value-empty');
         }
+        valueDiv.addEventListener('focus', () => {
+          this._selectField(field.key, true);
+        });
         valueDiv.addEventListener('input', () => {
           this._markDirty(activeType);
+          this._setFieldStatus(activeType, field.key, 'me');
           if (charBadgeEl && maxChars) {
             const len = (valueDiv.textContent || '').length;
             charBadgeEl.textContent = `${len}/${maxChars}`;
@@ -597,6 +833,101 @@ export class EmrPreview {
     paperSheet.appendChild(content);
     paperScroll.appendChild(paperSheet);
     container.appendChild(paperScroll);
+    this.renderFieldInspector();
+  }
+
+  /** Render the right-side Field Inspector panel for the active/selected field. */
+  renderFieldInspector() {
+    const body = document.getElementById('fieldInspectorBody');
+    if (!body) return;
+    const activeType = store.state.activeType;
+    const typeConfig = store.getTypeConfig(activeType);
+    const fields = (typeConfig?.fields || []).filter(f => f.enabled !== false);
+    if (!typeConfig || fields.length === 0) {
+      body.innerHTML = '<p class="insp-empty">当前病历类型没有可检查的字段。</p>';
+      return;
+    }
+    const selField = fields.find(f => f.key === this._selectedFieldKey) || fields[0];
+    this._selectedFieldKey = selField.key;
+    const data = store.getActiveTypeData() || {};
+    const val = _normalizeValue(data[selField.key]);
+    const st = this._getFieldStatus(activeType, selField.key, val);
+    const selectedCtx = new Set(store.getSelectedContextFields(activeType));
+    const otherFields = fields.filter(f => f.key !== selField.key);
+
+    body.innerHTML = `
+      <div class="insp-card-head">
+        <div class="insp-eyebrow">${_escapeHtml(typeConfig.label)} · 字段检查器</div>
+        <div class="insp-title-row">
+          <span class="insp-title">${_escapeHtml(selField.label)}</span>
+          <span class="v3-status-pill ${st.cls}">${_escapeHtml(st.text)}</span>
+        </div>
+      </div>
+
+      <div class="insp-sec-label">AI 快捷操作</div>
+      <div class="insp-chip-row">
+        <button type="button" class="v3-ai-chip" data-insp="gen">重新生成</button>
+        <button type="button" class="v3-ai-chip" data-insp="concise">更简洁</button>
+        <button type="button" class="v3-ai-chip" data-insp="detail">补充细节</button>
+        <button type="button" class="v3-ai-chip" data-insp="formal">规范术语</button>
+      </div>
+      <div class="insp-quick-row">
+        <button type="button" class="insp-btn${st.k === 'done' ? '' : ' primary'}" data-insp="confirm" ${!val.trim() ? 'disabled' : ''}>${st.k === 'done' ? '已确认' : '确认此项'}</button>
+        <button type="button" class="insp-btn" data-insp="tpl">单项模板</button>
+      </div>
+
+      <div class="insp-acc">
+        <button type="button" class="insp-acc-head" data-insp="toggleRef">
+          ${icon('chevronRight', 11, this._inspAccOpen.ref ? 'open' : '')}
+          <span>本页参考资料</span>
+          <span class="insp-acc-count">${otherFields.filter(f => selectedCtx.has(f.key)).length}/${otherFields.length}</span>
+        </button>
+        ${this._inspAccOpen.ref ? `<div class="insp-acc-body">
+          ${otherFields.map(f => {
+            const on = selectedCtx.has(f.key);
+            return `<div class="insp-ref-row">
+              <span class="insp-ref-name">${_escapeHtml(f.label)}<span class="insp-ref-sub">${on ? '已纳入 AI 上下文' : '未纳入'}</span></span>
+              <button type="button" class="insp-ref-btn${on ? ' active' : ''}" data-ref-key="${_escapeHtml(f.key)}">${on ? '移除' : '纳入'}</button>
+            </div>`;
+          }).join('') || '<div class="insp-empty">无其他字段</div>'}
+        </div>` : ''}
+      </div>
+    `;
+
+    const sendChatDirective = (instruction) => {
+      window.switchInspectorTab?.('chat');
+      const sel = document.getElementById('chatTargetField');
+      if (sel) {
+        sel.value = selField.key;
+        sel.dispatchEvent(new Event('change'));
+      }
+      const inp = document.getElementById('chatInput');
+      if (inp) {
+        inp.value = `请将「${selField.label}」${instruction}`;
+        inp.focus();
+      }
+    };
+
+    body.querySelector('[data-insp="gen"]')?.addEventListener('click', () => this._regenerateField(selField.key, selField.label));
+    body.querySelector('[data-insp="concise"]')?.addEventListener('click', () => sendChatDirective('改写得更简洁凝练，保留核心医学信息。'));
+    body.querySelector('[data-insp="detail"]')?.addEventListener('click', () => sendChatDirective('结合已选参考资料适当补充关键临床细节，严禁编造。'));
+    body.querySelector('[data-insp="formal"]')?.addEventListener('click', () => sendChatDirective('润色为更规范、标准的临床病历术语。'));
+    body.querySelector('[data-insp="confirm"]')?.addEventListener('click', () => {
+      this._setFieldStatus(activeType, selField.key, 'done');
+      this._renderActiveType();
+      store.toast('success', `已确认「${selField.label}」`);
+    });
+    body.querySelector('[data-insp="tpl"]')?.addEventListener('click', () => this._showFieldTemplateModal(selField.key, selField.label));
+    body.querySelector('[data-insp="toggleRef"]')?.addEventListener('click', () => {
+      this._inspAccOpen.ref = !this._inspAccOpen.ref;
+      this.renderFieldInspector();
+    });
+    body.querySelectorAll('[data-ref-key]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        store.toggleContextField(activeType, btn.dataset.refKey);
+        this.renderFieldInspector();
+      });
+    });
   }
 
   /**
@@ -975,6 +1306,11 @@ export class EmrPreview {
             : null,
         });
         this._clearGenerationProgress();
+        for (const k of Object.keys(result.emr || {})) {
+          if (result.emr[k] && String(result.emr[k]).trim()) {
+            this._setFieldStatus(activeType, k, 'ai');
+          }
+        }
         store.setTypeData(activeType, result.emr);
         store.toast('success', '病历已更新');
       } else {
@@ -1049,6 +1385,7 @@ export class EmrPreview {
             : null,
         });
         this._clearGenerationProgress();
+        this._setFieldStatus(activeType, fieldKey, 'ai');
         store.setTypeData(activeType, { ...latest, [fieldKey]: result.emr[fieldKey] ?? '' });
         store.toast('success', `已生成「${fieldLabel}」`);
       } else {

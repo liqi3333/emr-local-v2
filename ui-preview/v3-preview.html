@@ -1,0 +1,1377 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>EMR Local v3 — 暖白青绿工作台预览</title>
+<style>
+  :root {
+    --brand: #0f766e;
+    --brand-hover: #115e59;
+    --brand-soft: #f0fdfa;
+    --brand-border: #99f6e4;
+
+    --ai: #6d28d9;
+    --ai-soft: #f5f3ff;
+    --ai-soft-hover: #ede9fe;
+    --ai-border: #ddd6fe;
+    --ai-bar: #c4b5fd;
+
+    --ok: #15803d;
+    --ok-soft: #f0fdf4;
+    --ok-border: #bbf7d0;
+
+    --warn: #b45309;
+    --warn-dot: #d97706;
+    --warn-soft: #fffbeb;
+    --warn-border: #fde68a;
+
+    --danger: #dc2626;
+    --danger-text: #991b1b;
+    --danger-soft: #fef2f2;
+    --danger-border: #fecaca;
+
+    --bg: #ffffff;
+    --bg-side: #fafaf9;
+    --bg-subtle: #f5f5f4;
+    --bg-hover: #efeeec;
+    --border: #e7e5e4;
+    --border-soft: #f0efed;
+    --border-strong: #d6d3d1;
+
+    --text: #1c1917;
+    --text-2: #44403c;
+    --text-3: #57534e;
+    --text-muted: #78716c;
+
+    --radius-sm: 6px;
+    --radius: 8px;
+    --radius-lg: 12px;
+    --radius-xl: 16px;
+    --shadow-sm: 0 1px 2px rgba(28, 25, 23, 0.06);
+    --shadow-pop: 0 14px 32px -6px rgba(28, 25, 23, 0.16), 0 4px 10px -4px rgba(28, 25, 23, 0.06);
+    --transition: 0.15s ease;
+    --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+    --font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    font-family: var(--font);
+    font-size: 14px;
+    color: var(--text);
+    background: var(--bg);
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+
+  /* Subtle scrollbars */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: transparent; border-radius: 3px; }
+  :hover::-webkit-scrollbar-thumb { background: #d6d3d1; }
+  ::-webkit-scrollbar-thumb:hover { background: #a8a29e; }
+
+  /* Buttons */
+  .b {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    height: 30px; padding: 0 11px;
+    font-size: 12.5px; font-weight: 500;
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+    background: #fff; color: var(--text-2);
+    white-space: nowrap; transition: background var(--transition), color var(--transition), border-color var(--transition);
+  }
+  .b:hover { background: var(--bg-subtle); color: var(--text); border-color: var(--border-strong); }
+  .b:active { transform: scale(0.98); }
+  .b.bp { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .b.bp:hover { background: var(--brand-hover); border-color: var(--brand-hover); color: #fff; }
+  .b.bg { border-color: transparent; background: transparent; }
+  .b.bg:hover { background: var(--bg-hover); border-color: transparent; }
+  .b.bd { background: var(--danger); border-color: var(--danger); color: #fff; }
+  .b.bd:hover { background: #b91c1c; border-color: #b91c1c; }
+  .b.sm { height: 26px; padding: 0 9px; font-size: 12px; }
+  .b.icon { width: 30px; padding: 0; }
+  .b.icon.sm { width: 26px; padding: 0; }
+  .b.active-soft { background: var(--brand-soft); color: var(--brand); border-color: var(--brand-border); }
+
+  .chip-ai {
+    display: inline-flex; align-items: center; gap: 4px;
+    height: 25px; padding: 0 10px; border-radius: 999px;
+    border: 1px solid var(--ai-border);
+    background: var(--ai-soft); color: var(--ai);
+    font-size: 12px; font-weight: 500; transition: background var(--transition);
+  }
+  .chip-ai:hover { background: var(--ai-soft-hover); }
+
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 11px; font-weight: 600;
+    padding: 1px 8px; border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--bg-subtle); color: var(--text-3);
+    white-space: nowrap;
+  }
+  .status-pill.done { background: var(--ok-soft); color: var(--ok); border-color: var(--ok-border); }
+  .status-pill.ai { background: var(--ai-soft); color: var(--ai); border-color: var(--ai-border); }
+  .status-pill.me { background: var(--warn-soft); color: var(--warn); border-color: var(--warn-border); }
+
+  /* Focus ring helper */
+  .focus-box:focus-within {
+    border-color: var(--brand) !important;
+    box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.13);
+  }
+
+  /* Dropdown / Popover */
+  .dd { position: relative; display: inline-flex; }
+  .dd-menu {
+    position: absolute; right: 0; top: calc(100% + 6px); z-index: 60;
+    min-width: 158px; padding: 4px;
+    background: #fff; border: 1px solid var(--border);
+    border-radius: 10px; box-shadow: var(--shadow-pop);
+    display: none;
+    animation: popIn 0.14s ease;
+  }
+  .dd-menu.left { right: auto; left: 0; }
+  .dd.open > .dd-menu { display: block; }
+  @keyframes popIn { from { opacity: 0; transform: translateY(-4px) scale(0.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+  .dd-item {
+    width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 7px 10px; border: 0; border-radius: var(--radius-sm);
+    background: transparent; font-size: 12.5px; color: var(--text-2); text-align: left;
+  }
+  .dd-item:hover { background: var(--bg-subtle); color: var(--text); }
+  .dd-sep { height: 1px; background: var(--border-soft); margin: 4px 6px; }
+
+  /* App Shell */
+  .shell { display: flex; flex-direction: column; height: 100vh; min-height: 600px; }
+
+  /* Top Header (48px) */
+  .topbar {
+    height: 48px; flex-shrink: 0;
+    display: flex; align-items: center; gap: 10px;
+    padding: 0 12px; background: #fff;
+    border-bottom: 1px solid var(--border);
+    z-index: 40;
+  }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; white-space: nowrap; }
+  .brand-mark {
+    width: 24px; height: 24px; border-radius: 7px;
+    background: var(--brand); color: #fff;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .crumb { font-size: 13px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 210px; }
+  .preview-badge {
+    font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px;
+    background: var(--warn-soft); color: var(--warn); border: 1px solid var(--warn-border);
+    white-space: nowrap;
+  }
+  .cmd-center { flex: 1; display: flex; justify-content: center; min-width: 0; padding: 0 8px; }
+  .cmd-wrap { position: relative; width: 100%; max-width: 480px; }
+  .cmd-wrap svg.search-ico { position: absolute; left: 11px; top: 9px; color: var(--text-muted); pointer-events: none; }
+  .cmd-input {
+    width: 100%; height: 32px; padding: 0 54px 0 33px;
+    border: 1px solid var(--border); border-radius: 10px;
+    background: var(--bg-subtle); font-size: 13px; color: var(--text);
+    transition: all var(--transition);
+  }
+  .cmd-input:focus { background: #fff; border-color: var(--brand); outline: none; box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.12); }
+  .cmd-kbd {
+    position: absolute; right: 8px; top: 6px;
+    font-size: 11px; font-family: var(--font-mono);
+    padding: 1px 5px; border-radius: 4px;
+    background: #fff; border: 1px solid var(--border); color: var(--text-muted);
+    pointer-events: none;
+  }
+  .cmd-pop {
+    position: absolute; left: 0; right: 0; top: 38px; z-index: 80;
+    padding: 5px; background: #fff; border: 1px solid var(--border);
+    border-radius: 12px; box-shadow: var(--shadow-pop);
+    display: none;
+  }
+  .cmd-wrap.open .cmd-pop { display: block; animation: popIn 0.12s ease; }
+  .cmd-row {
+    display: flex; align-items: center; justify-content: space-between;
+    width: 100%; padding: 7px 10px; border: 0; border-radius: 7px;
+    background: transparent; font-size: 13px; text-align: left; color: var(--text);
+  }
+  .cmd-row:hover, .cmd-row.active { background: var(--brand-soft); color: var(--brand); }
+  .cmd-hint { font-size: 11px; color: var(--text-muted); }
+
+  .model-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 28px; padding: 0 10px; border-radius: 999px;
+    border: 1px solid var(--border); background: #fff;
+    font-size: 12px; color: var(--text-2); white-space: nowrap;
+  }
+  .model-pill:hover { background: var(--bg-subtle); }
+  .dot-live { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+
+  /* Body Columns */
+  .workspace { flex: 1; min-height: 0; display: flex; }
+
+  /* Left Unified Navigation Sidebar */
+  .side {
+    width: 264px; flex-shrink: 0;
+    background: var(--bg-side);
+    border-right: 1px solid var(--border);
+    overflow-y: auto; padding: 10px 8px 24px;
+    transition: width 0.2s ease;
+  }
+  .side.collapsed { width: 0; padding: 0; border-right: none; overflow: hidden; }
+  .sec { margin-bottom: 8px; }
+  .sec-head {
+    display: flex; align-items: center; gap: 6px;
+    width: 100%; padding: 6px 8px; border: 0; border-radius: 6px;
+    background: transparent; font-size: 11.5px; font-weight: 600;
+    color: var(--text-muted); letter-spacing: 0.04em;
+  }
+  .sec-head:hover { background: var(--bg-hover); color: var(--text-2); }
+  .chev { transition: transform var(--transition); flex-shrink: 0; }
+  .chev.open { transform: rotate(90deg); }
+  .sec-count { margin-left: auto; font-weight: 500; font-size: 11px; }
+  .nav-row {
+    display: flex; align-items: center; gap: 6px;
+    width: 100%; text-align: left;
+    padding: 6px 8px; margin: 1px 0;
+    border: 0; border-left: 3px solid transparent; border-radius: 6px;
+    background: transparent; color: var(--text-2); font-size: 13px;
+  }
+  .nav-row:hover { background: var(--bg-hover); color: var(--text); }
+  .nav-row.active {
+    background: var(--brand-soft); color: var(--brand);
+    border-left-color: var(--brand); font-weight: 600;
+  }
+  .nav-row.group { font-weight: 600; color: var(--text-3); font-size: 12.5px; }
+  .nav-row.indent { padding-left: 24px; }
+  .nav-main { flex: 1; min-width: 0; }
+  .nav-sub { display: block; font-size: 11px; font-weight: 400; color: var(--text-muted); margin-top: 2px; }
+  .nav-right { font-size: 11px; font-weight: 500; color: var(--text-muted); white-space: nowrap; }
+  .nav-row.active .nav-right { color: var(--brand); opacity: 0.85; }
+  .side-mini-actions { display: flex; gap: 6px; padding: 4px 8px 6px; }
+
+  /* Center Main Editor */
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: #fff; }
+  .subbar {
+    min-height: 48px; flex-shrink: 0;
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    padding: 8px 20px; border-bottom: 1px solid var(--border-soft);
+    background: #fff; overflow: visible; z-index: 30;
+  }
+  .seg {
+    display: inline-flex; gap: 2px; padding: 3px;
+    border-radius: 9px; background: var(--bg-subtle);
+  }
+  .seg button {
+    padding: 3px 12px; border: 0; border-radius: 6px;
+    background: transparent; font-size: 12.5px; font-weight: 500; color: var(--text-3);
+  }
+  .seg button.active { background: #fff; color: var(--text); font-weight: 600; box-shadow: var(--shadow-sm); }
+  .save-status { font-size: 12px; color: var(--ok); display: inline-flex; align-items: center; gap: 5px; }
+  .save-status.dirty { color: var(--warn); }
+  .subbar-right { margin-left: auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+  /* Date Capsule Popover */
+  .date-pop { width: 280px; padding: 12px; }
+  .date-pop label { display: block; font-size: 11.5px; font-weight: 600; color: var(--text-3); margin-bottom: 4px; }
+  .date-pop input {
+    width: 100%; height: 30px; padding: 0 8px; margin-bottom: 8px;
+    border: 1px solid var(--border); border-radius: 6px; font-size: 12.5px;
+  }
+  .date-pop-actions { display: flex; justify-content: flex-end; gap: 6px; }
+
+  /* Scroll Canvas */
+  .canvas { flex: 1; overflow-y: auto; }
+  .doc-sheet { max-width: 780px; margin: 0 auto; padding: 32px 36px 84px; }
+  .doc-title { font-size: 26px; font-weight: 700; letter-spacing: -0.015em; line-height: 1.25; }
+  .doc-meta { margin-top: 8px; font-size: 12.5px; color: var(--text-muted); line-height: 1.6; }
+
+  /* Segmented Completion Progress Bar */
+  .prog-row { margin: 16px 0 10px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .prog-track {
+    flex: 1; min-width: 180px; max-width: 300px; height: 6px;
+    border-radius: 99px; background: var(--border-soft);
+    display: flex; overflow: hidden;
+  }
+  .prog-track .s-done { background: var(--ok); }
+  .prog-track .s-ai { background: #7c3aed; }
+  .prog-track .s-me { background: var(--warn-dot); }
+  .prog-label { font-size: 12px; color: var(--text-3); }
+
+  /* Field Blocks */
+  .field-block {
+    margin: 0 -14px; padding: 14px 14px 12px;
+    border-left: 3px solid transparent;
+    border-top: 1px solid #f5f5f4;
+    border-radius: 8px;
+    transition: background var(--transition), border-color var(--transition);
+  }
+  .field-block:hover { background: #fafaf9; }
+  .field-block.is-ai { border-left-color: var(--ai-bar); background: #faf8ff; }
+  .field-block.is-sel { border-left-color: var(--brand); background: var(--brand-soft); }
+  .field-head {
+    display: flex; align-items: center; gap: 8px; margin-bottom: 5px; flex-wrap: wrap;
+  }
+  .field-name {
+    border: 0; background: transparent; padding: 0;
+    font-size: 13px; font-weight: 600; color: var(--text-3);
+  }
+  .char-cnt { font-size: 11px; font-family: var(--font-mono); color: var(--text-muted); }
+  .char-cnt.over { color: var(--danger); font-weight: 600; }
+  .field-actions { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+  .field-textarea {
+    width: 100%; border: 0; outline: 0; resize: none; background: transparent;
+    font-size: 14.5px; line-height: 1.8; color: var(--text);
+  }
+  .field-textarea::placeholder { color: #a8a29e; font-style: italic; }
+
+  /* Staff Joined Capsule Editor (in 术前讨论 / 疑难 / 死亡讨论) */
+  .staff-box { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
+  .staff-list { display: flex; flex-wrap: wrap; gap: 8px; }
+  .staff-pill {
+    display: inline-flex; align-items: center; height: 30px;
+    border: 1px solid var(--border); border-radius: var(--radius);
+    background: #fff; overflow: hidden;
+  }
+  .staff-pill input {
+    width: 82px; height: 100%; border: 0; outline: 0;
+    padding: 0 8px; font-size: 12.5px; background: transparent;
+  }
+  .staff-pill select {
+    height: 100%; border: 0; border-left: 1px solid var(--border); outline: 0;
+    padding: 0 22px 0 8px; font-size: 12px; color: var(--text-2);
+    background: var(--bg-side) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='11' viewBox='0 0 24 24' fill='none' stroke='%2357534e' stroke-width='2.2'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") no-repeat right 6px center;
+    appearance: none; cursor: pointer;
+  }
+  .staff-pill .rm {
+    width: 26px; height: 100%; border: 0; border-left: 1px solid var(--border);
+    background: transparent; color: var(--text-muted); font-size: 15px;
+  }
+  .staff-pill .rm:hover { background: var(--danger-soft); color: var(--danger); }
+  .staff-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .staff-plain { font-size: 14.5px; line-height: 1.8; color: var(--text); }
+
+  /* Focused Review Mode */
+  .review-sheet { max-width: 680px; margin: 0 auto; padding: 48px 32px 80px; }
+  .review-meta { display: flex; justify-content: space-between; font-size: 13px; color: var(--text-2); margin-bottom: 8px; }
+  .review-bar { height: 6px; border-radius: 99px; background: var(--border-soft); overflow: hidden; margin-bottom: 24px; }
+  .review-bar > div { height: 100%; background: var(--brand); border-radius: 99px; transition: width 0.2s ease; }
+  .review-card {
+    border: 1px solid var(--border); border-radius: var(--radius-xl);
+    padding: 26px 26px 20px; background: #fff;
+  }
+  .review-card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .review-card-title { font-size: 20px; font-weight: 700; }
+  .review-foot {
+    display: flex; align-items: center; gap: 8px;
+    margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border-soft);
+  }
+
+  /* Right Inspector / AI Chat Sidebar */
+  .insp {
+    width: 344px; flex-shrink: 0;
+    background: var(--bg-side);
+    border-left: 1px solid var(--border);
+    display: flex; flex-direction: column; min-height: 0;
+    transition: width 0.2s ease;
+  }
+  .insp.collapsed { width: 0; border-left: none; overflow: hidden; }
+  .insp-head {
+    flex-shrink: 0; padding: 12px 14px 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .insp-top-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+  .insp-eyebrow { font-size: 11px; font-weight: 600; letter-spacing: 0.05em; color: var(--text-muted); }
+  .insp-title-row { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
+  .insp-title { font-size: 16px; font-weight: 700; }
+  .insp-body { flex: 1; overflow-y: auto; padding: 14px 14px 24px; }
+  .insp-section-label { font-size: 12px; font-weight: 600; color: var(--text-3); margin-bottom: 8px; }
+  .chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .ask-box {
+    border: 1px solid var(--border); border-radius: var(--radius-lg);
+    background: #fff; padding: 8px 8px 8px 12px;
+  }
+  .ask-box-row { display: flex; align-items: flex-end; gap: 8px; }
+  .ask-box textarea {
+    flex: 1; border: 0; outline: 0; resize: none; background: transparent;
+    font-size: 13px; line-height: 1.5; min-height: 40px; max-height: 110px;
+  }
+
+  /* AI Diff Suggestion Card */
+  .diff-card {
+    margin-top: 14px; border: 1px solid var(--ai-border);
+    border-radius: var(--radius-lg); background: #fff; overflow: hidden;
+  }
+  .diff-head {
+    padding: 7px 12px; background: var(--ai-soft);
+    font-size: 12px; font-weight: 600; color: var(--ai);
+  }
+  .diff-body { padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; line-height: 1.6; }
+  .diff-old { padding: 6px 8px; border-radius: 6px; background: var(--danger-soft); color: var(--danger-text); }
+  .diff-old span.tag, .diff-new span.tag { font-size: 10.5px; font-weight: 700; margin-right: 6px; }
+  .diff-old .strike { text-decoration: line-through; }
+  .diff-new { padding: 6px 8px; border-radius: 6px; background: var(--ok-soft); color: #166534; }
+  .diff-foot {
+    padding: 8px 12px; display: flex; justify-content: flex-end; gap: 8px;
+    border-top: 1px solid var(--bg-subtle);
+  }
+
+  /* Inspector Accordions */
+  .accs { margin-top: 18px; border-top: 1px solid var(--border); }
+  .acc { border-bottom: 1px solid var(--border); }
+  .acc-head {
+    display: flex; align-items: center; gap: 6px;
+    width: 100%; padding: 10px 4px; border: 0;
+    background: transparent; font-size: 12.5px; font-weight: 600; color: var(--text-2);
+  }
+  .acc-head:hover { color: var(--text); }
+  .acc-count { margin-left: auto; font-size: 11px; color: var(--text-muted); font-weight: 500; }
+  .acc-body { padding: 0 4px 10px; }
+  .acc-item {
+    display: flex; align-items: center; gap: 8px;
+    padding: 6px 0; font-size: 12.5px; line-height: 1.45;
+  }
+  .acc-item-main { flex: 1; min-width: 0; color: var(--text-2); }
+  .acc-item-sub { display: block; font-size: 11px; color: var(--text-muted); }
+
+  /* Free Chat Tab inside Inspector */
+  .chat-list { display: flex; flex-direction: column; gap: 9px; margin-bottom: 10px; }
+  .msg { max-width: 90%; padding: 8px 11px; font-size: 12.5px; line-height: 1.55; border-radius: 12px; }
+  .msg-user { align-self: flex-end; background: var(--brand); color: #fff; border-bottom-right-radius: 4px; }
+  .msg-ai { align-self: flex-start; background: #fff; border: 1px solid var(--border); color: var(--text); border-bottom-left-radius: 4px; }
+  .msg-stat { margin-top: 5px; font-size: 10.5px; font-family: var(--font-mono); color: var(--text-muted); }
+
+  /* Modal (Compact 520px Template Modal + Confirm) */
+  .modal-mask {
+    position: fixed; inset: 0; z-index: 120;
+    background: rgba(28, 25, 23, 0.34);
+    backdrop-filter: blur(2px);
+    display: none; align-items: center; justify-content: center;
+  }
+  .modal-mask.open { display: flex; }
+  .modal {
+    width: 500px; max-width: 92vw;
+    background: #fff; border: 1px solid var(--border);
+    border-radius: 14px; box-shadow: var(--shadow-pop);
+    overflow: hidden; animation: popIn 0.15s ease;
+  }
+  .modal-head {
+    padding: 13px 16px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 14.5px; font-weight: 700;
+  }
+  .modal-body { padding: 14px 16px; max-height: 68vh; overflow-y: auto; }
+  .modal-foot {
+    padding: 10px 16px; border-top: 1px solid var(--border-soft);
+    background: var(--bg-side); display: flex; justify-content: flex-end; gap: 8px;
+  }
+  .tpl-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 9px 11px; border: 1px solid var(--border); border-radius: 8px;
+    margin-bottom: 7px;
+  }
+  .tpl-row:hover { border-color: var(--brand-border); background: var(--brand-soft); }
+
+  /* Toast */
+  .toast-bar {
+    position: fixed; right: 18px; bottom: 18px; z-index: 200;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .toast {
+    max-width: 340px; padding: 10px 14px;
+    background: #1c1917; color: #fff;
+    border-radius: 10px; font-size: 12.5px;
+    box-shadow: var(--shadow-pop);
+    animation: toastIn 0.18s ease;
+  }
+  @keyframes toastIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+
+  @media (max-width: 960px) {
+    .side, .insp { display: none; }
+    .doc-sheet { padding: 24px 20px 64px; }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <!-- 48px Minimal Topbar -->
+  <header class="topbar">
+    <button class="b bg icon" id="btnToggleSide" title="收起/展开左侧导航">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+    </button>
+    <div class="brand">
+      <span class="brand-mark"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></span>
+      <span>EMR Local</span>
+    </div>
+    <span class="crumb" id="topCrumb">李明华 / 首次病程记录</span>
+    <span class="preview-badge">v3 预览</span>
+
+    <!-- Global Command Bar -->
+    <div class="cmd-center">
+      <div class="cmd-wrap" id="cmdWrap">
+        <svg class="search-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+        <input class="cmd-input" id="cmdInput" placeholder="跳转字段、切换患者，或输入操作…" autocomplete="off" />
+        <span class="cmd-kbd">⌘K</span>
+        <div class="cmd-pop" id="cmdPop"></div>
+      </div>
+    </div>
+
+    <button class="model-pill" onclick="toast('模型配置弹窗（示例）')">
+      <span class="dot-live"></span>
+      <span>qwen3:1.7b（本地）</span>
+    </button>
+    <button class="b sm active-soft" id="btnToggleInsp">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
+      <span>检查器</span>
+    </button>
+  </header>
+
+  <div class="workspace">
+    <!-- Left Unified Navigation Sidebar -->
+    <aside class="side" id="leftSide"></aside>
+
+    <!-- Main Document Canvas -->
+    <main class="main">
+      <div class="subbar">
+        <div class="seg">
+          <button class="active" id="modeDocBtn" onclick="setMode('doc')">文档</button>
+          <button id="modeRevBtn" onclick="setMode('review')">逐项审核</button>
+        </div>
+        <span class="save-status" id="saveStatus">● 已保存 20:24</span>
+
+        <div class="subbar-right">
+          <!-- Single Capsule Date Popover (no overflow clipping!) -->
+          <div class="dd" id="ddDate">
+            <button class="b sm" style="border-radius:999px;background:var(--bg-side)" onclick="toggleDd('ddDate', event)">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+              <span id="dateCapsuleText">2026年12月20日 20:24</span>
+            </button>
+            <div class="dd-menu date-pop">
+              <label>记录日期时间（可手输）</label>
+              <input type="text" id="dateTextInput" value="2026年12月20日 20:24" oninput="setDateText(this.value)" />
+              <label>快速选择</label>
+              <input type="datetime-local" onchange="applyDatePicker(this.value)" />
+              <div class="date-pop-actions">
+                <button class="b sm" onclick="setDateText('')">清空</button>
+                <button class="b sm" onclick="setDateNow()">此刻</button>
+                <button class="b bp sm" onclick="closeAllDd()">完成</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Split Save Button -->
+          <div class="dd" id="ddSave">
+            <button class="b sm" style="border-top-right-radius:0;border-bottom-right-radius:0" onclick="manualSave()">保存</button>
+            <button class="b sm" style="border-top-left-radius:0;border-bottom-left-radius:0;border-left:0;padding:0 6px" onclick="toggleDd('ddSave', event)">▾</button>
+            <div class="dd-menu">
+              <button class="dd-item" onclick="manualSave();closeAllDd()">保存当前记录</button>
+              <button class="dd-item" onclick="toast('已另存为新记录（示例）');closeAllDd()">另存为新记录</button>
+            </div>
+          </div>
+
+          <button class="b sm" onclick="openTplModal('type')">模板</button>
+          <button class="b sm bp" onclick="genAllEmpty()">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg>
+            生成全部
+          </button>
+
+          <div class="dd" id="ddExport">
+            <button class="b sm" onclick="toggleDd('ddExport', event)">导出 ▾</button>
+            <div class="dd-menu">
+              <button class="dd-item" onclick="toast('打印 / 导出 PDF（示例）');closeAllDd()">打印 / 导出 PDF</button>
+              <button class="dd-item" onclick="toast('已导出 Markdown（示例）');closeAllDd()">导出 Markdown</button>
+              <div class="dd-sep"></div>
+              <button class="dd-item" onclick="toast('历史保存记录（示例）');closeAllDd()">查看保存历史</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="canvas" id="mainCanvas"></div>
+    </main>
+
+    <!-- Right Inspector / AI Chat Sidebar -->
+    <aside class="insp" id="rightInsp"></aside>
+  </div>
+</div>
+
+<!-- Compact Template Modal (500px) -->
+<div class="modal-mask" id="tplModal" onclick="if(event.target===this)closeModals()">
+  <div class="modal">
+    <div class="modal-head">
+      <span id="tplModalTitle">模板管理</span>
+      <button class="b bg icon sm" onclick="closeModals()">×</button>
+    </div>
+    <div class="modal-body">
+      <div style="display:flex;gap:8px;margin-bottom:12px">
+        <input id="tplNewName" placeholder="输入名称另存当前内容为模板…" style="flex:1;height:30px;padding:0 10px;border:1px solid var(--border);border-radius:7px;font-size:12.5px" />
+        <button class="b bp sm" style="height:30px" onclick="saveNewTpl()">保存</button>
+      </div>
+      <div id="tplList"></div>
+    </div>
+    <div class="modal-foot">
+      <button class="b sm" onclick="closeModals()">关闭（Esc）</button>
+    </div>
+  </div>
+</div>
+
+<!-- Confirm Modal -->
+<div class="modal-mask" id="confirmModal" onclick="if(event.target===this)closeModals()">
+  <div class="modal" style="width:360px">
+    <div class="modal-head">
+      <span id="cfTitle">确认操作</span>
+      <button class="b bg icon sm" onclick="closeModals()">×</button>
+    </div>
+    <div class="modal-body" id="cfMsg" style="font-size:13px;color:var(--text-2);line-height:1.6"></div>
+    <div class="modal-foot">
+      <button class="b sm" onclick="closeModals()">取消</button>
+      <button class="b bd sm" id="cfOkBtn">确认</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast-bar" id="toastBar"></div>
+
+<script>
+const TITLES = ['主任医师', '副主任医师', '主治医师', '住院医师', '护士长', '护士'];
+const STATE = {
+  sideOpen: true,
+  inspOpen: true,
+  inspTab: 'field', // 'field' | 'chat'
+  mode: 'doc',      // 'doc' | 'review'
+  rIdx: 0,
+  secOpen: { pat: true, doc: true, dis: false, cfg: false },
+  grpOpen: { clin: true, cons: false, nurse: false },
+  catOpen: { a: true, b: false, c: false },
+  accOpen: { ref: false, hist: true, tpl: false },
+  patient: 0,
+  disease: '急性胆囊炎',
+  doc: 'first',
+  sel: 'chief',
+  dirty: false,
+  savedAt: '20:24',
+  dateText: '2026年12月20日 20:24',
+  staffEditing: false,
+  patients: [
+    { name: '李明华', meta: '女 · 52岁', bed: '14床', no: '202612048' },
+    { name: '王建国', meta: '男 · 67岁', bed: '09床', no: '202612031' },
+    { name: '陈秀英', meta: '女 · 44岁', bed: '21床', no: '' },
+  ],
+  staff: [
+    { name: '李强', title: '主治医师' },
+    { name: '王伟', title: '主任医师' },
+    { name: '周芳', title: '护士长' },
+    { name: '张敏', title: '副主任医师' },
+  ],
+  fields: {
+    chief: { val: '右上腹阵发性绞痛2天伴恶心呕吐，无发热', src: 'ai', ok: false, ctx: true },
+    hpi: { val: '患者2天前饱餐后出现右上腹阵发性绞痛，伴恶心，无寒战高热、无皮肤巩膜黄染，未行院外特殊治疗。发病以来饮食欠佳，睡眠一般，大小便无明显异常。', src: 'me', ok: true, ctx: true },
+    lab: { val: '', src: '', ok: false, ctx: false },
+    daily: { val: '患者今晨诉右上腹痛较前明显缓解，无发热、恶心呕吐，已恢复肛门排气。查体：腹平软，右上腹轻压痛，无反跳痛，Murphy征弱阳性，肠鸣音正常。今日暂按原抗感染及补液方案治疗。', src: 'me', ok: false, ctx: false },
+    dx: { val: '1. 急性胆囊炎', src: 'me', ok: true, ctx: false },
+    ind: { val: '', src: '', ok: false, ctx: false },
+    surgDate: { val: '2026年12月22日（拟择期）', src: 'me', ok: true, ctx: false },
+    surgName: { val: '', src: '', ok: false, ctx: false },
+  },
+  pend: { chief: '右上腹绞痛2天伴恶心' },
+  hist: { chief: [{ t: '19:52', val: '右上腹痛2天' }] },
+  chat: [
+    { role: 'user', text: '把主诉改简洁一点，不超过15字，突出症状和时间。' },
+    { role: 'ai', text: '已生成精简建议，可在「字段检查器」红绿对比卡片中点击「采用」应用到病历。', stat: 'prefill 172ms · decode 27.3 tok/s' },
+  ],
+  tpls: {
+    type: [
+      { name: '急性胆囊炎标准首程模板', meta: '包含 2 个有内容项目' },
+      { name: '普外科术后首程通用模板', meta: '包含 5 个有内容项目' },
+    ],
+    staff: [
+      { name: '科室常规讨论组（跨标签共通）', meta: '王伟（主任医师）、张敏（副主任医师）、李强（主治医师）、周芳（护士长）' },
+    ],
+  },
+};
+
+const DEFS = {
+  chief: { label: '主诉', max: 20, sug: '右上腹绞痛2天伴恶心' },
+  hpi: { label: '现病史', sug: '患者2天前饱餐后出现右上腹阵发性绞痛，伴恶心，无寒战高热、黄疸，未行院外特殊处理。' },
+  lab: { label: '辅助检查', sug: '暂缺，入院后待完善血常规、肝肾功能及腹部超声检查。' },
+  daily: { label: '日常病程记录', max: 100, sug: '患者右上腹痛较前缓解，无发热及恶心呕吐。查体：腹软，右上腹轻压痛，无反跳痛。继续原方案治疗并观察病情变化。' },
+  dx: { label: '术前诊断', sug: '1. 急性胆囊炎\n2. 胆囊结石（待排）' },
+  ind: { label: '手术指征', sug: '1. 急性胆囊炎诊断明确，反复发作影响生活\n2. 具备手术指征，无绝对手术禁忌' },
+  surgDate: { label: '手术日期', sug: '2026年12月22日（拟择期）' },
+  surgName: { label: '手术名称', sug: '腹腔镜胆囊切除术' },
+};
+
+const DOCS = {
+  first: { title: '首次病程记录', name: '首次病程录', keys: ['chief', 'hpi', 'lab'] },
+  daily: { title: '日常病程记录', name: '日常病程录', keys: ['daily'] },
+  disc: { title: '术前讨论记录', name: '术前讨论', keys: ['dx', 'ind', 'surgDate', 'surgName'] },
+  consent: { title: '手术同意书', name: '手术同意书', keys: [] },
+  nurse: { title: '护理记录单', name: '护理记录单', keys: [] },
+};
+
+function getSt(f) {
+  if (!f.val) return { k: 'empty', text: '未填写', cls: '' };
+  if (f.ok) return { k: 'done', text: '已确认', cls: 'done' };
+  if (f.src === 'ai') return { k: 'ai', text: 'AI 草稿 · 待审核', cls: 'ai' };
+  return { k: 'me', text: '已编辑 · 待确认', cls: 'me' };
+}
+
+function hmNow() {
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  return `${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function markDirty() {
+  STATE.dirty = true;
+  renderSaveStatus();
+  clearTimeout(window._autoSaveT);
+  window._autoSaveT = setTimeout(() => {
+    STATE.dirty = false;
+    STATE.savedAt = hmNow();
+    renderSaveStatus();
+  }, 1400);
+}
+function manualSave() {
+  STATE.dirty = false;
+  STATE.savedAt = hmNow();
+  renderSaveStatus();
+  toast('已保存当前病历');
+}
+function renderSaveStatus() {
+  const el = document.getElementById('saveStatus');
+  if (!el) return;
+  el.className = 'save-status' + (STATE.dirty ? ' dirty' : '');
+  el.textContent = STATE.dirty ? '● 正在保存…' : `● 已保存 ${STATE.savedAt}`;
+}
+
+function renderAll() {
+  const pt = STATE.patients[STATE.patient];
+  const doc = DOCS[STATE.doc];
+  document.getElementById('topCrumb').textContent = `${pt.name} / ${doc.title}`;
+  document.getElementById('modeDocBtn').classList.toggle('active', STATE.mode === 'doc');
+  document.getElementById('modeRevBtn').classList.toggle('active', STATE.mode === 'review');
+  document.getElementById('dateCapsuleText').textContent = STATE.dateText || '设置记录时间';
+  renderSide();
+  renderCanvas();
+  renderInsp();
+  renderSaveStatus();
+}
+
+function renderSide() {
+  const side = document.getElementById('leftSide');
+  const chev = (o) => `<svg class="chev ${o ? 'open' : ''}" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><polyline points="9 18 15 12 9 6"/></svg>`;
+  const docCount = (dk) => {
+    const ks = DOCS[dk].keys;
+    if (!ks.length) return '—';
+    return `${ks.filter(k => getSt(STATE.fields[k]).k === 'done').length}/${ks.length}`;
+  };
+
+  let html = '';
+
+  // 1. 患者
+  html += `<div class="sec">
+    <button class="sec-head" onclick="STATE.secOpen.pat=!STATE.secOpen.pat;renderSide()">${chev(STATE.secOpen.pat)}<span>患者</span><span class="sec-count">${STATE.patients.length}</span></button>`;
+  if (STATE.secOpen.pat) {
+    html += STATE.patients.map((p, i) => {
+      const a = i === STATE.patient;
+      const sub = a ? `${p.meta}${p.no ? ' · 住院号 ' + p.no : ''}` : '';
+      return `<button class="nav-row ${a ? 'active' : ''}" onclick="STATE.patient=${i};renderAll()">
+        <span class="nav-main">${p.name}${sub ? `<span class="nav-sub">${sub}</span>` : ''}</span>
+        <span class="nav-right">${p.bed}</span>
+      </button>`;
+    }).join('');
+    html += `<div class="side-mini-actions">
+      <button class="b sm" style="flex:1" onclick="toast('新建患者弹窗（示例）')">+ 新建</button>
+      <button class="b sm" style="flex:1" onclick="toast('编辑当前档案（示例）')">编辑</button>
+    </div>`;
+  }
+  html += `</div>`;
+
+  // 2. 病历目录
+  html += `<div class="sec">
+    <button class="sec-head" onclick="STATE.secOpen.doc=!STATE.secOpen.doc;renderSide()">${chev(STATE.secOpen.doc)}<span>病历目录</span></button>`;
+  if (STATE.secOpen.doc) {
+    [
+      { k: 'clin', name: '临床医师病历', ds: ['first', 'daily', 'disc'] },
+      { k: 'cons', name: '同意书', ds: ['consent'] },
+      { k: 'nurse', name: '护理记录', ds: ['nurse'] },
+    ].forEach(g => {
+      const open = STATE.grpOpen[g.k];
+      html += `<button class="nav-row group" onclick="STATE.grpOpen['${g.k}']=!STATE.grpOpen['${g.k}'];renderSide()">${chev(open)}<span class="nav-main">${g.name}</span><span class="nav-right">${g.ds.length}</span></button>`;
+      if (open) {
+        html += g.ds.map(d => `<button class="nav-row indent ${STATE.doc === d ? 'active' : ''}" onclick="goDoc('${d}')">
+          <span class="nav-main">${DOCS[d].name}</span><span class="nav-right">${docCount(d)}</span>
+        </button>`).join('');
+      }
+    });
+  }
+  html += `</div>`;
+
+  // 3. 病种模板
+  html += `<div class="sec">
+    <button class="sec-head" onclick="STATE.secOpen.dis=!STATE.secOpen.dis;renderSide()">${chev(STATE.secOpen.dis)}<span>病种模板</span><span class="sec-count">${STATE.disease}</span></button>`;
+  if (STATE.secOpen.dis) {
+    [
+      { k: 'a', name: '肝胆胰脾', items: ['急性胆囊炎', '胆囊结石', '急性胰腺炎'] },
+      { k: 'b', name: '胃肠外科', items: ['急性阑尾炎', '肠梗阻', '胃溃疡穿孔'] },
+      { k: 'c', name: '腹壁与疝', items: ['腹股沟疝', '切口疝'] },
+    ].forEach(c => {
+      const open = STATE.catOpen[c.k];
+      html += `<button class="nav-row group" onclick="STATE.catOpen['${c.k}']=!STATE.catOpen['${c.k}'];renderSide()">${chev(open)}<span class="nav-main">${c.name}</span><span class="nav-right">${c.items.length}</span></button>`;
+      if (open) {
+        html += c.items.map(n => `<button class="nav-row indent ${STATE.disease === n ? 'active' : ''}" onclick="STATE.disease='${n}';renderAll()">
+          <span class="nav-main">${n}</span>
+        </button>`).join('');
+      }
+    });
+  }
+  html += `</div>`;
+
+  // 4. 配置
+  html += `<div class="sec">
+    <button class="sec-head" onclick="STATE.secOpen.cfg=!STATE.secOpen.cfg;renderSide()">${chev(STATE.secOpen.cfg)}<span>配置</span></button>`;
+  if (STATE.secOpen.cfg) {
+    html += ['疾病目录管理', '病历类型配置', '提示词模板编辑'].map(n =>
+      `<button class="nav-row" onclick="toast('${n}（示例）')"><span class="nav-main">${n}</span></button>`
+    ).join('');
+  }
+  html += `</div>`;
+
+  side.innerHTML = html;
+}
+
+function renderCanvas() {
+  const cv = document.getElementById('mainCanvas');
+  const doc = DOCS[STATE.doc];
+  const keys = doc.keys;
+  const pt = STATE.patients[STATE.patient];
+
+  if (!keys.length) {
+    cv.innerHTML = `<div style="max-width:420px;margin:96px auto;text-align:center;padding:0 24px">
+      <div style="font-size:18px;font-weight:700">${doc.title}</div>
+      <p style="font-size:13.5px;line-height:1.7;color:var(--text-3);margin:10px 0 18px">预览版重点展示首次病程录、日常病程录和术前讨论；其余 16 种文书在正式版中复用同一套字段组件。</p>
+      <button class="b bp" onclick="goDoc('first')">回到首次病程记录</button>
+    </div>`;
+    return;
+  }
+
+  // Focused Review Mode
+  if (STATE.mode === 'review') {
+    const i = Math.min(STATE.rIdx, keys.length - 1);
+    const rk = keys[i], rf = STATE.fields[rk], rd = DEFS[rk], rs = getSt(rf);
+    const pct = ((i + 1) / keys.length) * 100;
+    const rows = Math.max(4, rf.val.split('\n').reduce((a, l) => a + Math.max(1, Math.ceil(l.length / 34)), 0));
+    cv.innerHTML = `<div class="review-sheet">
+      <div class="review-meta"><span>${doc.title} · 逐项审核</span><span>第 ${i + 1} / ${keys.length} 项</span></div>
+      <div class="review-bar"><div style="width:${pct}%"></div></div>
+      <div class="review-card">
+        <div class="review-card-head">
+          <span class="review-card-title">${rd.label}</span>
+          <span class="status-pill ${rs.cls}">${rs.text}</span>
+        </div>
+        <textarea class="field-textarea" rows="${rows}" style="font-size:16px" placeholder="该项尚未填写，可在右侧检查器或返回文档点击「生成」…" oninput="updField('${rk}',this.value,'me',false)">${rf.val}</textarea>
+        <div class="review-foot">
+          <button class="b" onclick="stepReview(-1,false)" ${i === 0 ? 'disabled' : ''}>上一项</button>
+          <button class="b bg" onclick="stepReview(1,false)">跳过</button>
+          <button class="b bp" style="margin-left:auto" onclick="stepReview(1,true)">${i + 1 >= keys.length ? '确认并完成' : '确认并继续'}</button>
+        </div>
+      </div>
+    </div>`;
+    return;
+  }
+
+  // Document Mode
+  const sts = keys.map(k => getSt(STATE.fields[k]));
+  const nDone = sts.filter(x => x.k === 'done').length;
+  const nAi = sts.filter(x => x.k === 'ai').length;
+  const nMe = sts.filter(x => x.k === 'me').length;
+  const nEmp = sts.filter(x => x.k === 'empty').length;
+  const tot = keys.length || 1;
+  const metaParts = [pt.name, pt.meta, pt.bed, pt.no ? `住院号 ${pt.no}` : '', `病种：${STATE.disease}`, STATE.dateText].filter(Boolean);
+
+  let html = `<div class="doc-sheet">
+    <div class="doc-title">${doc.title}</div>
+    <div class="doc-meta">${metaParts.join(' · ')}</div>
+    <div class="prog-row">
+      <div class="prog-track">
+        <span class="s-done" style="width:${nDone/tot*100}%"></span>
+        <span class="s-ai" style="width:${nAi/tot*100}%"></span>
+        <span class="s-me" style="width:${nMe/tot*100}%"></span>
+      </div>
+      <span class="prog-label">${nDone} 项已确认 · ${nAi} 项 AI 草稿 · ${nMe} 项待确认 · ${nEmp} 项未填写</span>
+    </div>`;
+
+  // Staff section for 术前讨论 (with Confirm -> plain text toggle!)
+  if (STATE.doc === 'disc') {
+    const serialized = STATE.staff.filter(m => m.name || m.title).map(m => m.name && m.title ? `${m.name}（${m.title}）` : (m.name || m.title)).join('、') || '暂无人员';
+    html += `<div class="field-block" style="margin-bottom:4px">
+      <div class="field-head">
+        <span class="field-name">参加人员</span>
+        <span class="status-pill done">跨标签共通模板</span>
+        <div class="field-actions">
+          ${!STATE.staffEditing ? `<button class="b sm bg" onclick="STATE.staffEditing=true;renderCanvas()">编辑人员</button>` : ''}
+          <button class="b sm bg" onclick="openTplModal('staff')">模板</button>
+        </div>
+      </div>`;
+    if (STATE.staffEditing) {
+      html += `<div class="staff-box">
+        <div class="staff-list">
+          ${STATE.staff.map((m, idx) => `<div class="staff-pill focus-box">
+            <input value="${m.name}" placeholder="姓名" oninput="STATE.staff[${idx}].name=this.value;markDirty()" />
+            <select onchange="STATE.staff[${idx}].title=this.value;markDirty()">
+              <option value="">职称</option>
+              ${TITLES.map(t => `<option value="${t}" ${m.title === t ? 'selected' : ''}>${t}</option>`).join('')}
+            </select>
+            <button class="rm" title="移除" onclick="confirmRemoveStaff(${idx})">×</button>
+          </div>`).join('')}
+        </div>
+        <div class="staff-actions">
+          <button class="b sm" onclick="STATE.staff.push({name:'',title:''});renderCanvas()">+ 添加人员</button>
+          <button class="b sm" onclick="sortStaff()">按职称排序</button>
+          <button class="b bp sm" onclick="STATE.staffEditing=false;renderCanvas();toast('已切换为正常病历文字显示')">确认</button>
+          <button class="b bg sm" onclick="STATE.staffEditing=false;renderCanvas()">取消</button>
+        </div>
+      </div>`;
+    } else {
+      html += `<div class="staff-plain">${serialized}</div>`;
+    }
+    html += `</div>`;
+  }
+
+  html += keys.map(k => {
+    const f = STATE.fields[k], d = DEFS[k], x = getSt(f), sel = STATE.sel === k;
+    const len = f.val.length;
+    const rows = Math.max(2, f.val.split('\n').reduce((a, l) => a + Math.max(1, Math.ceil(l.length / 40)), 0));
+    return `<div class="field-block ${sel ? 'is-sel' : (x.k === 'ai' ? 'is-ai' : '')}" id="fb-${k}" onclick="selectField('${k}')">
+      <div class="field-head">
+        <button class="field-name" onclick="selectField('${k}')">${d.label}</button>
+        <span class="status-pill ${x.cls}">${x.text}</span>
+        ${d.max ? `<span class="char-cnt ${len > d.max ? 'over' : ''}" id="cc-${k}">${len}/${d.max}</span>` : ''}
+        ${STATE.pend[k] ? `<button class="chip-ai" style="height:22px;font-size:11px" onclick="event.stopPropagation();selectField('${k}')">有 AI 建议</button>` : ''}
+        <div class="field-actions" onclick="event.stopPropagation()">
+          ${x.k === 'empty' ? `<button class="b sm" onclick="genOne('${k}')">生成</button>` : ''}
+          ${(x.k === 'ai' || x.k === 'me') ? `<button class="b bp sm" onclick="confirmOne('${k}')">确认</button>` : ''}
+          <div class="dd" id="dd-f-${k}">
+            <button class="b bg sm icon" onclick="toggleDd('dd-f-${k}', event)" title="更多操作">⋯</button>
+            <div class="dd-menu" style="min-width:116px">
+              <button class="dd-item" onclick="toast('已复制「${d.label}」');closeAllDd()">复制</button>
+              <button class="dd-item" onclick="openTplModal('type');closeAllDd()">存为模板</button>
+              <div class="dd-sep"></div>
+              <button class="dd-item" style="color:var(--danger)" onclick="confirmClearField('${k}');closeAllDd()">清空</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <textarea class="field-textarea" rows="${rows}" placeholder="点击输入，或使用右上角「生成」…"
+                onfocus="if(STATE.sel!=='${k}')selectField('${k}')"
+                oninput="updField('${k}',this.value,'me',false)">${f.val}</textarea>
+    </div>`;
+  }).join('');
+
+  html += `</div>`;
+  cv.innerHTML = html;
+}
+
+function renderInsp() {
+  const el = document.getElementById('rightInsp');
+  const doc = DOCS[STATE.doc];
+  const keys = doc.keys;
+  const hasSel = keys.includes(STATE.sel);
+  const sk = hasSel ? STATE.sel : (keys[0] || '');
+  const sf = sk ? STATE.fields[sk] : null;
+  const sd = sk ? DEFS[sk] : null;
+  const sx = sf ? getSt(sf) : null;
+  const chev = (o) => `<svg class="chev ${o ? 'open' : ''}" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><polyline points="9 18 15 12 9 6"/></svg>`;
+
+  let headHtml = `<div class="insp-head">
+    <div class="insp-top-row">
+      <div class="seg" style="padding:2px">
+        <button class="${STATE.inspTab === 'field' ? 'active' : ''}" style="padding:2px 9px;font-size:12px" onclick="STATE.inspTab='field';renderInsp()">字段检查器</button>
+        <button class="${STATE.inspTab === 'chat' ? 'active' : ''}" style="padding:2px 9px;font-size:12px" onclick="STATE.inspTab='chat';renderInsp()">自由对话</button>
+      </div>
+      ${STATE.inspTab === 'chat' ? `<button class="b bg icon sm" title="清空对话" onclick="confirmClearChat()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/></svg></button>` : ''}
+    </div>`;
+  if (STATE.inspTab === 'field') {
+    headHtml += `<div class="insp-title-row">
+      <span class="insp-title">${hasSel ? sd.label : '未选择字段'}</span>
+      ${hasSel ? `<span class="status-pill ${sx.cls}">${sx.text}</span>` : ''}
+    </div>`;
+  } else {
+    headHtml += `<div style="font-size:12px;color:var(--text-muted)">基于当前文书与已纳入参考资料对话</div>`;
+  }
+  headHtml += `</div>`;
+
+  let bodyHtml = `<div class="insp-body">`;
+  if (STATE.inspTab === 'chat') {
+    bodyHtml += `<div class="chat-list">
+      ${STATE.chat.map(m => `<div class="msg ${m.role === 'user' ? 'msg-user' : 'msg-ai'}">${m.text}${m.stat ? `<div class="msg-stat">${m.stat}</div>` : ''}</div>`).join('')}
+    </div>
+    <div class="ask-box focus-box">
+      <div class="ask-box-row">
+        <textarea id="freeChatInput" rows="2" placeholder="输入病情资料或修改要求…" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendFreeChat()}"></textarea>
+        <button class="b bp sm" onclick="sendFreeChat()">发送</button>
+      </div>
+    </div>`;
+  } else if (!hasSel) {
+    bodyHtml += `<p style="font-size:13px;line-height:1.7;color:var(--text-3)">点击文档中的任一字段，即可在此查看 AI 快捷操作、红绿修改建议对比、参考资料、历史版本和模板。</p>`;
+  } else {
+    bodyHtml += `<div class="insp-section-label">AI 操作</div>
+      <div class="chip-row">
+        ${['重新生成', '更简洁', '补充细节', '规范术语'].map(h => `<button class="chip-ai" onclick="askFieldAI('${h}')">${h}</button>`).join('')}
+      </div>
+      <div class="ask-box focus-box">
+        <div class="ask-box-row">
+          <textarea id="fieldAskInput" rows="2" placeholder="对「${sd.label}」提出要求，如：不超过15字" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();askFieldAI(this.value)}"></textarea>
+          <button class="b bp sm" onclick="askFieldAI(document.getElementById('fieldAskInput').value)">发送</button>
+        </div>
+      </div>`;
+
+    if (STATE.pend[sk]) {
+      bodyHtml += `<div class="diff-card">
+        <div class="diff-head">AI 建议修改</div>
+        <div class="diff-body">
+          <div class="diff-old"><span class="tag">原文</span><span class="strike">${sf.val || '（空）'}</span></div>
+          <div class="diff-new"><span class="tag">建议</span>${STATE.pend[sk]}</div>
+        </div>
+        <div class="diff-foot">
+          <button class="b sm" onclick="delete STATE.pend['${sk}'];renderAll()">放弃</button>
+          <button class="b bp sm" onclick="acceptPend('${sk}')">采用</button>
+        </div>
+      </div>`;
+    }
+
+    // Accordions
+    const refKeys = keys.filter(k => k !== sk);
+    const histItems = STATE.hist[sk] || [];
+    bodyHtml += `<div class="accs">`;
+
+    // Ref
+    bodyHtml += `<div class="acc">
+      <button class="acc-head" onclick="STATE.accOpen.ref=!STATE.accOpen.ref;renderInsp()">${chev(STATE.accOpen.ref)}<span>参考资料</span><span class="acc-count">${refKeys.filter(k => STATE.fields[k].ctx).length}/${refKeys.length}</span></button>`;
+    if (STATE.accOpen.ref) {
+      bodyHtml += `<div class="acc-body">${refKeys.map(k => {
+        const on = STATE.fields[k].ctx;
+        return `<div class="acc-item">
+          <span class="acc-item-main">${DEFS[k].label}<span class="acc-item-sub">${on ? '已纳入 AI 上下文' : '未纳入'}</span></span>
+          <button class="b sm ${on ? 'active-soft' : ''}" onclick="STATE.fields['${k}'].ctx=!STATE.fields['${k}'].ctx;renderInsp()">${on ? '移除' : '纳入'}</button>
+        </div>`;
+      }).join('') || '<div style="font-size:12px;color:var(--text-muted)">无其他参考字段</div>'}</div>`;
+    }
+    bodyHtml += `</div>`;
+
+    // Hist
+    bodyHtml += `<div class="acc">
+      <button class="acc-head" onclick="STATE.accOpen.hist=!STATE.accOpen.hist;renderInsp()">${chev(STATE.accOpen.hist)}<span>历史版本</span><span class="acc-count">${histItems.length}</span></button>`;
+    if (STATE.accOpen.hist) {
+      bodyHtml += `<div class="acc-body">${histItems.map((h, idx) => `<div class="acc-item">
+        <span class="acc-item-main">${h.val.slice(0, 24)}${h.val.length > 24 ? '…' : ''}<span class="acc-item-sub">今天 ${h.t}</span></span>
+        <button class="b sm" onclick="restoreHist('${sk}',${idx})">恢复</button>
+      </div>`).join('') || '<div style="font-size:12px;color:var(--text-muted)">暂无历史版本</div>'}</div>`;
+    }
+    bodyHtml += `</div>`;
+
+    // Tpl
+    bodyHtml += `<div class="acc">
+      <button class="acc-head" onclick="STATE.accOpen.tpl=!STATE.accOpen.tpl;renderInsp()">${chev(STATE.accOpen.tpl)}<span>模板</span><span class="acc-count">2</span></button>`;
+    if (STATE.accOpen.tpl) {
+      bodyHtml += `<div class="acc-body">
+        <div class="acc-item"><span class="acc-item-main">标准写法模板<span class="acc-item-sub">${sd.sug.slice(0, 22)}…</span></span><button class="b sm" onclick="applyFieldTpl('${sk}',0)">套用</button></div>
+        <div class="acc-item"><span class="acc-item-main">精简版模板<span class="acc-item-sub">${sd.sug.split(/[，。\n]/)[0]}</span></span><button class="b sm" onclick="applyFieldTpl('${sk}',1)">套用</button></div>
+      </div>`;
+    }
+    bodyHtml += `</div></div>`;
+  }
+  bodyHtml += `</div>`;
+
+  el.innerHTML = headHtml + bodyHtml;
+}
+
+/* Interactions */
+function goDoc(d) {
+  STATE.doc = d;
+  STATE.sel = DOCS[d].keys[0] || '';
+  STATE.rIdx = 0;
+  STATE.mode = 'doc';
+  renderAll();
+}
+function goField(k) {
+  const dk = Object.keys(DOCS).find(d => DOCS[d].keys.includes(k));
+  if (dk) { STATE.doc = dk; STATE.sel = k; STATE.mode = 'doc'; renderAll(); }
+  setTimeout(() => document.getElementById('fb-' + k)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 40);
+}
+function selectField(k) {
+  if (STATE.sel === k) return;
+  STATE.sel = k;
+  renderAll();
+}
+function setMode(m) {
+  STATE.mode = m;
+  STATE.rIdx = 0;
+  renderAll();
+}
+function updField(k, val, src, ok) {
+  STATE.fields[k].val = val;
+  STATE.fields[k].src = src;
+  STATE.fields[k].ok = ok;
+  const max = DEFS[k].max;
+  const cc = document.getElementById('cc-' + k);
+  if (cc && max) {
+    cc.textContent = `${val.length}/${max}`;
+    cc.classList.toggle('over', val.length > max);
+  }
+  markDirty();
+}
+function genOne(k) {
+  STATE.fields[k].val = DEFS[k].sug;
+  STATE.fields[k].src = 'ai';
+  STATE.fields[k].ok = false;
+  markDirty();
+  renderAll();
+  toast(`已生成「${DEFS[k].label}」AI 草稿，请审核确认`);
+}
+function genAllEmpty() {
+  let n = 0;
+  DOCS[STATE.doc].keys.forEach(k => {
+    if (!STATE.fields[k].val) {
+      STATE.fields[k].val = DEFS[k].sug;
+      STATE.fields[k].src = 'ai';
+      STATE.fields[k].ok = false;
+      n++;
+    }
+  });
+  if (!n) { toast('当前文书没有空白字段'); return; }
+  markDirty();
+  renderAll();
+  toast(`已生成 ${n} 项 AI 草稿，请逐项审核`);
+}
+function confirmOne(k) {
+  STATE.fields[k].ok = true;
+  markDirty();
+  renderAll();
+  toast(`已确认「${DEFS[k].label}」`);
+}
+function stepReview(delta, doOk) {
+  const keys = DOCS[STATE.doc].keys;
+  if (doOk && STATE.fields[keys[STATE.rIdx]].val) STATE.fields[keys[STATE.rIdx]].ok = true;
+  const next = STATE.rIdx + delta;
+  if (next >= keys.length) {
+    STATE.mode = 'doc'; STATE.rIdx = 0;
+    renderAll(); toast('已完成全部逐项审核'); return;
+  }
+  STATE.rIdx = Math.max(0, next);
+  STATE.sel = keys[STATE.rIdx];
+  renderAll();
+}
+function askFieldAI(prompt) {
+  if (!STATE.sel) return;
+  STATE.pend[STATE.sel] = DEFS[STATE.sel].sug;
+  renderAll();
+  toast(`已生成「${prompt || '修改'}」建议对比`);
+}
+function acceptPend(k) {
+  if (STATE.fields[k].val) {
+    STATE.hist[k] = [{ t: hmNow(), val: STATE.fields[k].val }, ...(STATE.hist[k] || [])].slice(0, 4);
+  }
+  STATE.fields[k].val = STATE.pend[k];
+  STATE.fields[k].src = 'ai';
+  STATE.fields[k].ok = false;
+  delete STATE.pend[k];
+  markDirty();
+  renderAll();
+  toast('已采用建议，标记为「AI 草稿 · 待审核」');
+}
+function restoreHist(k, idx) {
+  const old = STATE.hist[k][idx].val;
+  STATE.hist[k] = [{ t: hmNow(), val: STATE.fields[k].val }, ...STATE.hist[k]].slice(0, 4);
+  STATE.fields[k].val = old; STATE.fields[k].src = 'me'; STATE.fields[k].ok = false;
+  markDirty(); renderAll(); toast('已恢复历史版本');
+}
+function applyFieldTpl(k, mode) {
+  const txt = mode === 0 ? DEFS[k].sug : DEFS[k].sug.split(/[，。\n]/)[0];
+  STATE.fields[k].val = txt; STATE.fields[k].src = 'me'; STATE.fields[k].ok = false;
+  markDirty(); renderAll(); toast('已套用模板');
+}
+function sendFreeChat() {
+  const inp = document.getElementById('freeChatInput');
+  const txt = inp?.value.trim();
+  if (!txt) return;
+  STATE.chat.push({ role: 'user', text: txt });
+  STATE.chat.push({ role: 'ai', text: '（预览示例）已收到您的要求，正式版将结合勾选的参考资料实时流式回复。', stat: 'prefill 160ms · decode 28.1 tok/s' });
+  renderInsp();
+}
+
+/* Staff */
+function sortStaff() {
+  const rank = t => { const i = TITLES.indexOf(t); return i === -1 ? 99 : i; };
+  STATE.staff.sort((a, b) => rank(a.title) - rank(b.title));
+  markDirty(); renderCanvas(); toast('已按职称由高到低排序');
+}
+function confirmRemoveStaff(idx) {
+  const m = STATE.staff[idx];
+  if (m.name || m.title) {
+    openConfirm('确认移除人员', `确定要移除参加人员「${m.name || ''}${m.title ? '（' + m.title + '）' : ''}」吗？`, () => {
+      STATE.staff.splice(idx, 1); markDirty(); renderCanvas();
+    });
+  } else {
+    STATE.staff.splice(idx, 1); renderCanvas();
+  }
+}
+
+/* Confirm Helpers */
+function openConfirm(title, msg, onOk) {
+  document.getElementById('cfTitle').textContent = title;
+  document.getElementById('cfMsg').textContent = msg;
+  const btn = document.getElementById('cfOkBtn');
+  btn.onclick = () => { closeModals(); onOk(); };
+  document.getElementById('confirmModal').classList.add('open');
+}
+function confirmClearField(k) {
+  openConfirm('确认清空', `确定要清空「${DEFS[k].label}」的内容吗？`, () => {
+    if (STATE.fields[k].val) {
+      STATE.hist[k] = [{ t: hmNow(), val: STATE.fields[k].val }, ...(STATE.hist[k] || [])].slice(0, 4);
+    }
+    STATE.fields[k].val = ''; STATE.fields[k].src = ''; STATE.fields[k].ok = false;
+    markDirty(); renderAll(); toast('已清空字段');
+  });
+}
+function confirmClearChat() {
+  openConfirm('确认清空对话', '确定要清空当前 AI 对话记录吗？此操作无法恢复。', () => {
+    STATE.chat = []; renderInsp(); toast('已清空对话');
+  });
+}
+
+/* Template Modal */
+let _tplScope = 'type';
+function openTplModal(scope) {
+  _tplScope = scope;
+  document.getElementById('tplModalTitle').textContent = scope === 'staff' ? '通用 · 参加人员 — 跨标签共享模板' : `${DOCS[STATE.doc].name} — 整份模板`;
+  renderTplList();
+  document.getElementById('tplModal').classList.add('open');
+}
+function renderTplList() {
+  const list = STATE.tpls[_tplScope] || [];
+  document.getElementById('tplList').innerHTML = list.map((t, i) => `
+    <div class="tpl-row">
+      <div>
+        <div style="font-weight:600;font-size:13px">${t.name}</div>
+        <div style="font-size:11.5px;color:var(--text-muted)">${t.meta}</div>
+      </div>
+      <div style="display:flex;gap:5px;flex-shrink:0">
+        <button class="b bp sm" onclick="closeModals();toast('已套用模板「${t.name}」')">套用</button>
+        <button class="b sm" onclick="openConfirm('确认删除模板','确定要删除「${t.name}」吗？此操作无法恢复。',()=>{STATE.tpls['${_tplScope}'].splice(${i},1);renderTplList();toast('已删除模板')})">删除</button>
+      </div>
+    </div>
+  `).join('') || '<div style="text-align:center;padding:18px;color:var(--text-muted);font-size:12.5px">暂无已保存模板</div>';
+}
+function saveNewTpl() {
+  const inp = document.getElementById('tplNewName');
+  const n = inp.value.trim();
+  if (!n) { toast('请输入模板名称'); return; }
+  STATE.tpls[_tplScope].unshift({ name: n, meta: '刚刚保存' });
+  inp.value = ''; renderTplList(); toast(`已保存模板「${n}」`);
+}
+
+/* Date Controls */
+function setDateText(v) {
+  STATE.dateText = v;
+  document.getElementById('dateTextInput').value = v;
+  document.getElementById('dateCapsuleText').textContent = v || '设置记录时间';
+  markDirty();
+}
+function setDateNow() {
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  setDateText(`${d.getFullYear()}年${p(d.getMonth() + 1)}月${p(d.getDate())}日 ${p(d.getHours())}:${p(d.getMinutes())}`);
+}
+function applyDatePicker(v) {
+  if (!v) return;
+  const [date, time] = v.split('T');
+  const [y, m, d] = date.split('-');
+  setDateText(`${y}年${m}月${d}日 ${time}`);
+}
+
+/* Dropdown & Modals */
+function toggleDd(id, e) {
+  e.stopPropagation();
+  const el = document.getElementById(id);
+  const was = el.classList.contains('open');
+  closeAllDd();
+  if (!was) el.classList.add('open');
+}
+function closeAllDd() { document.querySelectorAll('.dd.open').forEach(x => x.classList.remove('open')); }
+function closeModals() { document.querySelectorAll('.modal-mask.open').forEach(x => x.classList.remove('open')); }
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.dd')) closeAllDd();
+  if (!e.target.closest('#cmdWrap')) document.getElementById('cmdWrap').classList.remove('open');
+});
+document.addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    document.getElementById('cmdInput').focus();
+    renderCmd();
+  }
+  if (e.key === 'Escape') {
+    closeAllDd(); closeModals();
+    document.getElementById('cmdWrap').classList.remove('open');
+  }
+});
+
+/* Sidebar Toggles */
+document.getElementById('btnToggleSide').onclick = () => {
+  STATE.sideOpen = !STATE.sideOpen;
+  document.getElementById('leftSide').classList.toggle('collapsed', !STATE.sideOpen);
+};
+document.getElementById('btnToggleInsp').onclick = () => {
+  STATE.inspOpen = !STATE.inspOpen;
+  document.getElementById('rightInsp').classList.toggle('collapsed', !STATE.inspOpen);
+  document.getElementById('btnToggleInsp').classList.toggle('active-soft', STATE.inspOpen);
+};
+
+/* Global Command Bar */
+const CMDS = [
+  { label: '跳转到「主诉」', hint: '字段', run: () => goField('chief') },
+  { label: '跳转到「现病史」', hint: '字段', run: () => goField('hpi') },
+  { label: '跳转到「辅助检查」', hint: '字段', run: () => goField('lab') },
+  { label: '打开「日常病程录」', hint: '文档', run: () => goDoc('daily') },
+  { label: '打开「术前讨论」', hint: '文档', run: () => goDoc('disc') },
+  { label: '生成全部 AI 草稿', hint: '操作', run: () => genAllEmpty() },
+  { label: '进入逐项审核', hint: '操作', run: () => setMode('review') },
+  { label: '切换患者：王建国', hint: '患者', run: () => { STATE.patient = 1; renderAll(); } },
+];
+const cmdInput = document.getElementById('cmdInput');
+function renderCmd() {
+  const q = cmdInput.value.trim();
+  const list = CMDS.filter(c => !q || c.label.includes(q)).slice(0, 6);
+  const pop = document.getElementById('cmdPop');
+  pop.innerHTML = list.map((c, i) => `<button class="cmd-row" onmousedown="event.preventDefault()" onclick="CMDS_ACTIVE[${i}].run();document.getElementById('cmdWrap').classList.remove('open');cmdInput.value=''">
+    <span>${c.label}</span><span class="cmd-hint">${c.hint}</span>
+  </button>`).join('') || '<div style="padding:8px 10px;font-size:12px;color:var(--text-muted)">没有匹配项</div>';
+  window.CMDS_ACTIVE = list;
+  document.getElementById('cmdWrap').classList.add('open');
+}
+cmdInput.addEventListener('focus', renderCmd);
+cmdInput.addEventListener('input', renderCmd);
+cmdInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && window.CMDS_ACTIVE?.[0]) {
+    e.preventDefault();
+    window.CMDS_ACTIVE[0].run();
+    document.getElementById('cmdWrap').classList.remove('open');
+    cmdInput.value = '';
+  }
+});
+
+function toast(msg) {
+  const bar = document.getElementById('toastBar');
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.textContent = msg;
+  bar.appendChild(el);
+  setTimeout(() => el.remove(), 2400);
+}
+
+renderAll();
+</script>
+</body>
+</html>

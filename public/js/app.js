@@ -30,6 +30,240 @@ function renderToast() {
   }
 }
 
+// ─── Top Breadcrumb ───
+function updateBreadcrumb() {
+  const el = document.getElementById('topBreadcrumb');
+  if (!el) return;
+  const p = store.state.currentPatient;
+  const typeCfg = store.getTypeConfig(store.state.activeType);
+  const pName = p?.name || '未选择患者';
+  const docLabel = typeCfg?.label || '';
+  el.textContent = docLabel ? `${pName} / ${docLabel}` : pName;
+}
+
+// ─── Left Sidebar Quick Patient List ───
+function renderSidePatients() {
+  const listEl = document.getElementById('sidePatientList');
+  const countEl = document.getElementById('sidePatientCount');
+  const patients = store.state.patients || [];
+  if (countEl) countEl.textContent = patients.length ? String(patients.length) : '';
+  if (!listEl) return;
+
+  const curId = store.state.currentPatient?.id;
+  // Show up to 5 recent patients (always keeping active patient visible)
+  const slice = patients.slice(0, 5);
+  if (curId && !slice.some(p => p.id === curId)) {
+    const cur = patients.find(p => p.id === curId);
+    if (cur) slice.unshift(cur);
+  }
+  listEl.innerHTML = slice.map(p => {
+    const active = p.id === curId;
+    const meta = [p.gender, p.age ? `${p.age}岁` : '', p.inpatientNo ? `住院号 ${p.inpatientNo}` : ''].filter(Boolean).join(' · ');
+    return `<button type="button" class="side-pat-row${active ? ' active' : ''}" data-pid="${p.id}">
+      <span class="side-pat-main">${(p.name || '未命名').replace(/</g, '&lt;')}${active && meta ? `<span class="side-pat-sub">${meta}</span>` : ''}</span>
+      <span class="side-pat-bed">${p.bedNo ? `${String(p.bedNo).replace(/</g, '&lt;')}床` : ''}</span>
+    </button>`;
+  }).join('');
+
+  listEl.querySelectorAll('.side-pat-row').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const target = (store.state.patients || []).find(p => p.id === btn.dataset.pid);
+      if (!target || target.id === curId) return;
+      const updates = {
+        currentPatient: target,
+        currentRecordId: null,
+        chatMessages: [],
+        lastGenerationStats: null,
+      };
+      // Clear residual record data so switching patients never leaks another patient's record
+      const reg = store.state.recordRegistry;
+      if (reg?.categories) {
+        for (const cat of reg.categories) {
+          for (const t of cat.types || []) {
+            if (t.storeKey) updates[t.storeKey] = null;
+          }
+        }
+      }
+      store.setState(updates);
+      store.toast('info', `已切换患者：${target.name}`);
+    });
+  });
+}
+
+// ─── Right Inspector Tabs (自由对话 | 字段检查器) ───
+function setupInspectorTabs() {
+  const tabChat = document.getElementById('inspTabChat');
+  const tabField = document.getElementById('inspTabField');
+  const paneChat = document.getElementById('inspChatPane');
+  const paneField = document.getElementById('inspFieldPane');
+  const clearBtn = document.getElementById('btnClearChat');
+  const chatCount = document.getElementById('chatCount');
+  if (!tabChat || !tabField || !paneChat || !paneField) return;
+
+  const setTab = (tab) => {
+    const isChat = tab === 'chat';
+    tabChat.classList.toggle('active', isChat);
+    tabField.classList.toggle('active', !isChat);
+    tabChat.setAttribute('aria-selected', String(isChat));
+    tabField.setAttribute('aria-selected', String(!isChat));
+    paneChat.hidden = !isChat;
+    paneField.hidden = isChat;
+    if (clearBtn) clearBtn.hidden = !isChat;
+    if (chatCount) chatCount.hidden = !isChat;
+    if (!isChat) window._emrPreview?.renderFieldInspector?.();
+  };
+
+  window.switchInspectorTab = setTab;
+  tabChat.addEventListener('click', () => setTab('chat'));
+  tabField.addEventListener('click', () => setTab('field'));
+  setTab('chat');
+}
+
+// ─── Global Command Palette (⌘K / Ctrl+K) ───
+function setupCommandPalette() {
+  const wrap = document.getElementById('cmdWrap');
+  const input = document.getElementById('cmdInput');
+  const pop = document.getElementById('cmdPop');
+  if (!wrap || !input || !pop) return;
+
+  let activeItems = [];
+  let activeIdx = 0;
+
+  const buildItems = (q) => {
+    const query = (q || '').trim().toLowerCase();
+    const list = [];
+
+    // 1. Fields of active record
+    const curType = store.getTypeConfig(store.state.activeType);
+    for (const f of curType?.fields || []) {
+      if (f.enabled === false) continue;
+      list.push({
+        label: `跳转到「${f.label}」`,
+        hint: '字段',
+        run: () => {
+          window._emrPreview?.focusField?.(f.key);
+        },
+      });
+    }
+
+    // 2. Quick actions
+    list.push(
+      { label: '重新生成整份病历', hint: '操作', run: () => window._emrPreview?._regenerate?.() },
+      { label: '保存当前病历', hint: '操作', run: () => window._emrPreview?._saveRecord?.() },
+      { label: '另存为新记录', hint: '操作', run: () => window._emrPreview?._saveAsNew?.() },
+      { label: '进入 / 退出逐项审核', hint: '视图', run: () => window._emrPreview?.toggleReviewMode?.() },
+      { label: '打开模板管理', hint: '操作', run: () => window._emrPreview?._showTypeTemplateModal?.() },
+      { label: '查看保存历史', hint: '操作', run: () => window._emrPreview?._showHistory?.() },
+      { label: '打印 / 导出 PDF', hint: '导出', run: () => window.printEmrWithHeader?.() },
+      { label: '导出 Markdown', hint: '导出', run: () => window._emrPreview?._exportMarkdown?.() },
+    );
+
+    // 3. All enabled record types
+    const reg = store.state.recordRegistry;
+    for (const cat of reg?.categories || []) {
+      if (cat.enabled === false) continue;
+      for (const t of cat.types || []) {
+        if (t.enabled === false) continue;
+        list.push({
+          label: `打开「${t.label}」`,
+          hint: cat.label,
+          run: () => store.setActiveType(t.id),
+        });
+      }
+    }
+
+    // 4. Patients
+    for (const p of store.state.patients || []) {
+      list.push({
+        label: `切换患者：${p.name}`,
+        hint: [p.bedNo ? `${p.bedNo}床` : '', p.inpatientNo ? `#${p.inpatientNo}` : ''].filter(Boolean).join(' ') || '患者',
+        run: () => {
+          const btn = document.querySelector(`.side-pat-row[data-pid="${CSS.escape(p.id)}"]`);
+          if (btn) btn.click();
+          else {
+            store.setState({ currentPatient: p, currentRecordId: null, chatMessages: [], lastGenerationStats: null });
+          }
+        },
+      });
+    }
+
+    // 5. Diseases
+    for (const cat of store.state.diseaseCategories || []) {
+      for (const d of cat.diseases || []) {
+        list.push({
+          label: `切换病种：${d.name}`,
+          hint: cat.name,
+          run: () => store.setState({ currentDisease: d.name }),
+        });
+      }
+    }
+
+    return list.filter(it => !query || it.label.toLowerCase().includes(query) || it.hint.toLowerCase().includes(query)).slice(0, 10);
+  };
+
+  const render = () => {
+    activeItems = buildItems(input.value);
+    activeIdx = 0;
+    if (activeItems.length === 0) {
+      pop.innerHTML = '<div class="cmd-empty">没有匹配项</div>';
+    } else {
+      pop.innerHTML = activeItems.map((it, idx) =>
+        `<button type="button" class="cmd-row${idx === activeIdx ? ' active' : ''}" data-idx="${idx}">
+          <span>${it.label.replace(/</g, '&lt;')}</span>
+          <span class="cmd-hint">${it.hint.replace(/</g, '&lt;')}</span>
+        </button>`
+      ).join('');
+      pop.querySelectorAll('.cmd-row').forEach(btn => {
+        btn.addEventListener('mousedown', (e) => e.preventDefault());
+        btn.addEventListener('click', () => {
+          const item = activeItems[Number(btn.dataset.idx)];
+          wrap.classList.remove('open');
+          input.value = '';
+          input.blur();
+          item?.run();
+        });
+      });
+    }
+    wrap.classList.add('open');
+  };
+
+  const syncActiveRow = () => {
+    pop.querySelectorAll('.cmd-row').forEach((btn, i) => btn.classList.toggle('active', i === activeIdx));
+  };
+
+  input.addEventListener('focus', render);
+  input.addEventListener('input', render);
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (activeItems.length) { activeIdx = (activeIdx + 1) % activeItems.length; syncActiveRow(); }
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (activeItems.length) { activeIdx = (activeIdx - 1 + activeItems.length) % activeItems.length; syncActiveRow(); }
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const item = activeItems[activeIdx];
+      if (item) {
+        wrap.classList.remove('open');
+        input.value = '';
+        input.blur();
+        item.run();
+      }
+    } else if (e.key === 'Escape') {
+      wrap.classList.remove('open');
+      input.blur();
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      input.focus();
+      input.select();
+    }
+  });
+}
+
 // ─── Model Badge Updater ───
 async function updateModelBadge() {
   const badge = document.getElementById('modelBadge');
@@ -196,10 +430,14 @@ function setupSettingsDropdown() {
     if (!e.target.closest('.dropdown') && !e.target.closest('.date-popover-wrap')) {
       document.querySelectorAll('.dropdown.open, .date-popover-wrap.open').forEach(el => el.classList.remove('open'));
     }
+    if (!e.target.closest('#cmdWrap')) {
+      document.getElementById('cmdWrap')?.classList.remove('open');
+    }
   });
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     document.querySelectorAll('.dropdown.open, .date-popover-wrap.open').forEach(el => el.classList.remove('open'));
+    document.getElementById('cmdWrap')?.classList.remove('open');
     // Close top-most modal overlay on Escape
     const overlays = document.querySelectorAll('#modalContainer .pm-modal-overlay, #modalContainer .modal-overlay');
     if (overlays.length > 0) {
@@ -358,10 +596,13 @@ function renderTypeTabs() {
     .filter(t => t.enabled !== false)
     .map(t => {
       const isActive = t.id === activeType;
+      const fields = (t.fields || []).filter(f => f.enabled !== false && !/(signed|signature)$/i.test(f.key));
       const data = t.storeKey ? store.state[t.storeKey] : null;
-      const hasContent = !!(data && Object.entries(data).some(([k, v]) => !k.startsWith('_') && v && String(v).trim()));
-      const dot = hasContent ? '<span class="filled-dot" title="已有内容"></span>' : '';
-      return `<button class="type-tab ${isActive ? 'active' : ''}" data-type="${t.id}">${dot}<span>${t.label}</span></button>`;
+      const filled = data ? fields.filter(f => data[f.key] && String(data[f.key]).trim()).length : 0;
+      const total = fields.length;
+      const ratio = total > 0 ? `<span class="type-ratio">${filled}/${total}</span>` : '';
+      const dot = filled > 0 ? '<span class="filled-dot" title="已有内容"></span>' : '';
+      return `<button class="type-tab ${isActive ? 'active' : ''}" data-type="${t.id}">${dot}<span class="type-label">${t.label}</span>${ratio}</button>`;
     }).join('');
 
   // Bind type tab clicks
@@ -422,6 +663,8 @@ async function init() {
     setupSidebarToggle();
     setupChatSidebarToggle();
     setupSettingsDropdown();
+    setupInspectorTabs();
+    setupCommandPalette();
     setupExport();
     setupPromptsButton();
     setupRecordTypesButton();
@@ -440,13 +683,17 @@ async function init() {
     store.subscribe('loadingLabel', renderLoading);
     store.subscribe('chatMessages', updateChatCount);
     store.subscribe('currentDisease', () => { updateDiseasePill(); renderTypeTabs(); });
+    store.subscribe('currentPatient', () => { updateBreadcrumb(); renderSidePatients(); });
+    store.subscribe('patients', () => renderSidePatients());
     updateDiseasePill();
+    updateBreadcrumb();
+    renderSidePatients();
 
     // Render category/type tabs from registry
     renderCategoryTabs();
     store.subscribe('recordRegistry', () => renderCategoryTabs());
     store.subscribe('activeCategory', () => renderCategoryTabs());
-    store.subscribe('activeType', () => renderTypeTabs());
+    store.subscribe('activeType', () => { renderTypeTabs(); updateBreadcrumb(); });
 
   // Re-render when registry changes (fields may have been toggled)
   document.addEventListener('visibilitychange', async () => {
@@ -491,6 +738,7 @@ async function init() {
 
     const emrPreview = new EmrPreview(document.getElementById('dynamicPreview'));
     await emrPreview.render();
+    window._emrPreview = emrPreview;
     components.push(emrPreview);
 
     const settings = new SettingsPanel(document.getElementById('btnModels'));

@@ -662,11 +662,17 @@ export class ChatArea {
     if (Object.keys(filtered).length === 0) return false;
 
     const current = store.getActiveTypeData() || {};
+    for (const k of Object.keys(filtered)) {
+      if (filtered[k] && String(filtered[k]).trim()) {
+        window._emrPreview?._setFieldStatus?.(activeType, k, 'ai');
+      }
+    }
     store.setTypeData(activeType, { ...current, ...filtered });
+    window._emrPreview?._markDirty?.(activeType);
     // The record content was just modified by chat, so the previous
     // "重新生成" stats no longer describe what is on screen.
     store.setState({ lastGenerationStats: null });
-    store.toast('info', '病历已更新');
+    store.toast('info', '病历已更新（AI 草稿 · 待审核）');
     return true;
   }
 

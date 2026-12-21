@@ -8,10 +8,10 @@
 </head>
 <body>
 
-  <!-- ═══ Header ═══ -->
+  <!-- ═══ Header (48px Minimal Topbar) ═══ -->
   <header class="app-header">
-    <button class="toggle-sidebar" id="toggleSidebar" title="切换疾病目录 (Ctrl+B)">
-      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+    <button class="toggle-sidebar" id="toggleSidebar" title="收起/展开左侧导航 (Ctrl+B)">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
     </button>
     <div class="logo">
       <div class="brand-mark">
@@ -19,9 +19,20 @@
           <path d="M22 12h-4l-3 9L9 3l-3 9H2"/>
         </svg>
       </div>
-      <span>电子病历系统</span>
+      <span>EMR Local</span>
     </div>
+    <span class="top-crumb" id="topBreadcrumb">未选择患者</span>
     <span class="disease-pill" id="activeDiseasePill" hidden></span>
+
+    <!-- Global Command Bar -->
+    <div class="cmd-center">
+      <div class="cmd-wrap" id="cmdWrap">
+        <svg class="cmd-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+        <input type="text" class="cmd-input" id="cmdInput" placeholder="跳转字段、切换患者/文书，或执行操作…" autocomplete="off" />
+        <span class="cmd-kbd">⌘K</span>
+        <div class="cmd-pop" id="cmdPop"></div>
+      </div>
+    </div>
 
     <div class="header-actions">
       <button class="model-pill" id="btnModels" title="模型管理 (Ctrl+M)">
@@ -29,77 +40,108 @@
         <span class="model-badge" id="modelBadge">未配置模型</span>
       </button>
 
-      <div class="dropdown" id="settingsDropdown">
-        <button class="header-btn bordered" id="btnSettingsMenu" type="button" title="系统配置">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
-          <span>系统配置</span>
-        </button>
-        <div class="dropdown-menu">
-          <button class="dropdown-item" id="btnDiseases" title="疾病目录管理">疾病目录管理</button>
-          <button class="dropdown-item" id="btnRecordTypes" title="病历类型管理">病历类型与字段</button>
-          <button class="dropdown-item" id="btnPrompts" title="提示词管理">提示词模板编辑</button>
-        </div>
-      </div>
-
-      <button class="header-btn active" id="toggleChatSidebar" title="收起/展开 AI 对话">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-        <span id="chatToggleLabel">AI 对话</span>
+      <button class="header-btn active" id="toggleChatSidebar" title="收起/展开检查器与 AI 对话">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
+        <span id="chatToggleLabel">检查器</span>
       </button>
     </div>
   </header>
 
-  <!-- ═══ Container ═══ -->
+  <!-- ═══ Container (3-Column Workspace) ═══ -->
   <div class="app-container">
 
-    <!-- ═══ Sidebar ═══ -->
+    <!-- ═══ Left Unified Navigation Sidebar ═══ -->
     <aside class="sidebar" id="sidebar">
-      <div class="sidebar-search">
-        <div class="search-box">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
-          <input type="text" id="diseaseSearch" placeholder="搜索疾病..." />
-        </div>
-      </div>
-      <div class="sidebar-content" id="diseaseTree">
-        <!-- Disease tree rendered by DiseaseTree component -->
+      <div class="side-scroll">
+
+        <!-- Section 1: 患者 -->
+        <details class="side-sec" open>
+          <summary class="side-sec-head">
+            <svg class="side-chev" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
+            <span>患者</span>
+            <span class="side-sec-count" id="sidePatientCount"></span>
+          </summary>
+          <div class="side-sec-body">
+            <!-- Current patient summary (kept compatible with PatientManager.js) -->
+            <div class="patient-bar" id="patientBar">
+              <div class="patient-avatar" id="patientAvatar">患</div>
+              <div class="patient-meta" id="patientSummaryMeta">
+                <span class="patient-name">未选择患者</span>
+              </div>
+              <div class="patient-fields-hidden" hidden>
+                <input type="text" id="patientName" value="" />
+                <select id="patientGender"><option value="男" selected>男</option><option value="女">女</option></select>
+                <input type="number" id="patientAge" value="" />
+                <input type="text" id="patientBed" value="" />
+                <button id="btnSavePatient" type="button">保存</button>
+              </div>
+            </div>
+            <!-- Quick recent patient list -->
+            <div class="side-patient-list" id="sidePatientList"></div>
+            <div class="patient-actions-right">
+              <button class="btn-outline" id="btnAddPatient" type="button">+ 新建</button>
+              <button class="btn-outline" id="btnEditPatient" type="button">编辑</button>
+              <button class="btn-outline" id="btnAllPatients" type="button">全部</button>
+            </div>
+          </div>
+        </details>
+
+        <!-- Section 2: 病历目录 -->
+        <details class="side-sec" open>
+          <summary class="side-sec-head">
+            <svg class="side-chev" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
+            <span>病历目录</span>
+          </summary>
+          <div class="side-sec-body">
+            <div class="category-tabs" id="categoryTabs"></div>
+            <div class="type-tabs" id="typeTabs"></div>
+          </div>
+        </details>
+
+        <!-- Section 3: 病种模板 -->
+        <details class="side-sec" open>
+          <summary class="side-sec-head">
+            <svg class="side-chev" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
+            <span>病种模板</span>
+          </summary>
+          <div class="side-sec-body">
+            <div class="sidebar-search">
+              <div class="search-box">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+                <input type="text" id="diseaseSearch" placeholder="搜索疾病..." />
+              </div>
+            </div>
+            <div class="sidebar-content" id="diseaseTree">
+              <!-- Disease tree rendered by DiseaseTree component -->
+            </div>
+          </div>
+        </details>
+
+        <!-- Section 4: 配置 -->
+        <details class="side-sec">
+          <summary class="side-sec-head">
+            <svg class="side-chev" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
+            <span>配置</span>
+          </summary>
+          <div class="side-sec-body side-cfg-list">
+            <button class="side-nav-btn" id="btnDiseases" type="button" title="疾病目录管理">疾病目录管理</button>
+            <button class="side-nav-btn" id="btnRecordTypes" type="button" title="病历类型管理">病历类型与字段</button>
+            <button class="side-nav-btn" id="btnPrompts" type="button" title="提示词管理">提示词模板编辑</button>
+          </div>
+        </details>
+
       </div>
     </aside>
 
     <!-- ═══ Main ═══ -->
     <main class="main-content">
 
-      <!-- Modern Patient Summary Strip -->
-      <div class="patient-bar" id="patientBar">
-        <div class="patient-avatar" id="patientAvatar">患</div>
-        <div class="patient-meta" id="patientSummaryMeta">
-          <span class="patient-name">未选择患者</span>
-        </div>
-        <!-- Hidden form inputs kept in sync for getPatientInfo() compatibility -->
-        <div class="patient-fields-hidden" hidden>
-          <input type="text" id="patientName" value="" />
-          <select id="patientGender"><option value="男" selected>男</option><option value="女">女</option></select>
-          <input type="number" id="patientAge" value="" />
-          <input type="text" id="patientBed" value="" />
-          <button id="btnSavePatient" type="button">保存</button>
-        </div>
-        <div class="patient-actions-right">
-          <button class="btn-outline" id="btnEditPatient" type="button">编辑档案</button>
-          <button class="btn-outline" id="btnAllPatients" type="button">切换患者</button>
-          <button class="btn-primary" id="btnAddPatient" type="button">+ 新建患者</button>
-        </div>
-      </div>
-
-      <!-- Split Panes: Left/Main EMR Preview + Right Collapsible AI Chat -->
+      <!-- Split Panes: Center EMR Canvas + Right Inspector / AI Chat -->
       <div class="content-split" id="contentSplit">
 
-        <!-- Main: EMR Preview -->
+        <!-- Main: EMR Document Canvas -->
         <div class="pane" id="emrPane">
           <div class="print-header" id="printHeader"></div>
-          <div class="pane-header">
-            <!-- Level 1: Category tabs (rendered by JS from registry) -->
-            <div class="category-tabs" id="categoryTabs"></div>
-            <!-- Level 2: Type tabs within active category (rendered by JS) -->
-            <div class="type-tabs" id="typeTabs"></div>
-          </div>
           <div class="pane-content emr-preview" id="dynamicPreview">
             <div class="emr-placeholder">
               <div class="icon">📋</div>
@@ -119,33 +161,45 @@
         <!-- Divider -->
         <div class="pane-divider" id="paneDivider"></div>
 
-        <!-- Right Sidebar: AI Chat -->
+        <!-- Right Sidebar: Field Inspector / AI Chat -->
         <aside class="pane chat-sidebar" id="chatPane">
-          <div class="pane-header">
-            <span>AI 病历助手</span>
+          <div class="pane-header insp-header">
+            <div class="insp-seg" role="tablist">
+              <button type="button" class="insp-seg-btn active" id="inspTabChat" role="tab" aria-selected="true">自由对话</button>
+              <button type="button" class="insp-seg-btn" id="inspTabField" role="tab" aria-selected="false">字段检查器</button>
+            </div>
             <span class="badge" id="chatCount">0 条</span>
             <button type="button" class="chat-clear-btn" id="btnClearChat" title="清空当前对话记录">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>
             </button>
-            <button type="button" class="chat-collapse-btn" id="btnCollapseChat" title="收起 AI 对话">»</button>
+            <button type="button" class="chat-collapse-btn" id="btnCollapseChat" title="收起右侧检查器">»</button>
           </div>
-          <div class="pane-content" id="chatMessages" style="display:flex;flex-direction:column;">
-            <div class="chat-welcome">
-              <div>选择疾病后可输入病情资料或修改指令</div>
-              <div style="font-size:12px;color:var(--text-muted)">可在下方锁定单个字段进行局部修改</div>
-            </div>
-          </div>
-          <div class="chat-input-area">
-            <div class="chat-composer-wrap">
-              <div class="chat-composer-row">
-                <textarea id="chatInput" rows="1" placeholder="输入病情资料或修改要求…" disabled></textarea>
-                <button class="btn-send" id="btnSend" disabled>发送</button>
-              </div>
-              <div class="chat-composer-meta">
-                <span>Enter 发送 · Shift+Enter 换行</span>
-                <span class="chat-ctx-pill" id="chatCtxPill" title="当前已勾选参考项数量">0 项参考</span>
+
+          <!-- Tab 1: Free AI Chat (kept always mounted so SSE streaming never interrupts) -->
+          <div class="insp-pane" id="inspChatPane">
+            <div class="pane-content" id="chatMessages" style="display:flex;flex-direction:column;">
+              <div class="chat-welcome">
+                <div>选择疾病后可输入病情资料或修改指令</div>
+                <div style="font-size:12px;color:var(--text-muted)">可在下方锁定单个字段进行局部修改</div>
               </div>
             </div>
+            <div class="chat-input-area">
+              <div class="chat-composer-wrap">
+                <div class="chat-composer-row">
+                  <textarea id="chatInput" rows="1" placeholder="输入病情资料或修改要求…" disabled></textarea>
+                  <button class="btn-send" id="btnSend" disabled>发送</button>
+                </div>
+                <div class="chat-composer-meta">
+                  <span>Enter 发送 · Shift+Enter 换行</span>
+                  <span class="chat-ctx-pill" id="chatCtxPill" title="当前已勾选参考项数量">0 项参考</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab 2: Field Inspector (synced with active field in EmrPreview) -->
+          <div class="insp-pane" id="inspFieldPane" hidden>
+            <div id="fieldInspectorBody" class="insp-body"></div>
           </div>
         </aside>
 
