@@ -143,6 +143,9 @@ emr-local-v2/
 │   ├── index.html / prompts.html / record-types.html / diseases.html
 │   ├── css/style.css
 │   └── js/                   # ES Modules 无框架（app / store / db / components / services / data）
+├── ui-preview/               # UI 预览页面（v3 工作台预览等）
+│   ├── v3-preview.html
+│   └── EMR Local v3 开发日志.html
 ├── data/                     # SQLite DB + prompt-templates + backup
 └── scripts/                  # 完整性检查 / E2E 测试 / 数据修复
 ```
@@ -223,6 +226,7 @@ RAG_AUTO_ROUTE=false
 
 ## 更新记录
 
+- [开发日志（2026-12-21）]：新增 `ui-preview/v3-preview.html`（EMR Local v3 病历工作台预览，暖白青绿主题）与开发日志，更新 `style.css` / `index.html` / `app.js` / `ChatArea.js` / `EmrPreview.js` 等 UI 样式与交互逻辑。
 - [开发日志（2026-12-20）]：UI 重构与 SVG 图标组件化，新增 `ui-preview/v2-preview.html` 预览页面，优化 ChatArea / DiseaseTree / EmrPreview 组件样式。
 - [开发日志（2026-12-17）](summarize%20log/%E5%BC%80%E5%8F%91%E6%97%A5%E5%BF%97-20261217.md)：单字段生成与跨标签参考勾选、现代化浅色 UI 重构、术前讨论字段扩展与人员选择器、整份/单项可复用模板、提示词专业化升级及全站删除二次确认。
 - [开发日志（2026-12-13 ~ 2026-12-14）](summarize%20log/%E5%BC%80%E5%8F%91%E6%97%A5%E5%BF%97-20261213-1214.md)：本地模型 TTFT 优化、OpenRouter 支持与新增文书类型。
