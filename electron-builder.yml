@@ -41,7 +41,9 @@ asarUnpack:
   - "node_modules/better-sqlite3/**/*"
   - "**/*.node"
 
-npmRebuild: true
+# 不在打包时重新编译原生模块：better-sqlite3 使用官方 Electron 预编译包
+# （CI 与 build-windows.bat 会先执行 prebuild-install --runtime=electron 获取）
+npmRebuild: false
 
 win:
   target:
