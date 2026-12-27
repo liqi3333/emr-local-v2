@@ -1,5 +1,6 @@
 @echo off
 chcp 65001 >nul
+cd /d "%~dp0.."
 echo ============================================
 echo   电子病历工作台 - Windows 安装程序构建脚本
 echo ============================================
@@ -7,7 +8,7 @@ echo.
 
 where node >nul 2>nul
 if %errorlevel% neq 0 (
-  echo [错误] 未检测到 Node.js，请先安装 Node.js 20 LTS x64
+  echo [错误] 未检测到 Node.js，请先安装 Node.js 22 LTS x64
   pause
   exit /b 1
 )
@@ -43,7 +44,7 @@ if errorlevel 1 (
 )
 
 echo [3/3] 打包 Windows NSIS 安装程序 (.exe)...
-call npx electron-builder --win nsis --x64 --publish never
+call npx electron-builder --config desktop/electron-builder.yml --win nsis --x64 --publish never
 if %errorlevel% neq 0 (
   echo [错误] 打包失败
   pause

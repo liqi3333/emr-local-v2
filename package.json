@@ -6,9 +6,9 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "electron:dev": "electron electron/main.js",
+    "electron:dev": "electron desktop/electron/main.js",
     "electron:rebuild": "electron-rebuild -f -w better-sqlite3",
-    "electron:build:win": "electron-builder --win nsis --x64 --publish never"
+    "electron:build:win": "electron-builder --config desktop/electron-builder.yml --win nsis --x64 --publish never"
   },
   "dependencies": {
     "better-sqlite3": "^12.10.0",

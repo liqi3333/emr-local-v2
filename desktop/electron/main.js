@@ -23,7 +23,7 @@ function prepareUserDataDir() {
   const targetEnv = path.join(userDataDir, '.env');
   const exampleEnv = app.isPackaged
     ? path.join(process.resourcesPath, '.env.example')
-    : path.join(__dirname, '..', '.env.example');
+    : path.join(__dirname, '..', '..', '.env.example');
   if (!fs.existsSync(targetEnv) && fs.existsSync(exampleEnv)) {
     try {
       fs.copyFileSync(exampleEnv, targetEnv);
@@ -185,7 +185,7 @@ function shutdownServer() {
     serverHandle = null;
   }
   try {
-    const db = require('../src/services/database');
+    const db = require('../../src/services/database');
     if (db && typeof db.close === 'function') db.close();
   } catch { /* ignore */ }
 }
@@ -205,7 +205,7 @@ app.on('second-instance', () => {
 app.whenReady().then(async () => {
   try {
     prepareUserDataDir();
-    const { startServer } = require('../server');
+    const { startServer } = require('../../server');
     // Bind loopback only on an OS-assigned free port: zero firewall prompt, zero port 8000 conflict.
     serverHandle = await startServer({ port: 0, host: '127.0.0.1' });
     serverOrigin = `http://127.0.0.1:${serverHandle.port}`;

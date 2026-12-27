@@ -3,31 +3,32 @@ productName: 电子病历工作台
 copyright: Copyright © 2026 EMR Local
 
 extraMetadata:
-  main: electron/main.js
+  main: desktop/electron/main.js
 
 directories:
   output: dist
-  buildResources: build-resources
+  buildResources: desktop/build-resources
 
-# Strictly whitelist runtime files — never package real .env, data/, old/, or logs
+# Strictly whitelist runtime files — never package real .env, data/, old/, installers, or logs
 files:
-  - electron/**/*
+  - desktop/electron/**/*
   - src/**/*
   - public/**/*
   - server.js
   - package.json
   - "!data/**"
+  - "!windows-installer/**"
+  - "!desktop/build-resources/**"
+  - "!desktop/build-windows.bat"
+  - "!desktop/electron-builder.yml"
   - "!.env"
   - "!.env.local"
   - "!.env.*"
   - "!old/**"
-  - "!electron-builder/**"
   - "!ui-preview/**"
   - "!summarize log/**"
   - "!scripts/**"
-  - "!main.js"
   - "!start.bat"
-  - "!build-windows.bat"
   - "!README.md"
   - "!AGENTS.md"
   - "!**/.DS_Store"
@@ -42,7 +43,7 @@ asarUnpack:
   - "**/*.node"
 
 # 不在打包时重新编译原生模块：better-sqlite3 使用官方 Electron 预编译包
-# （CI 与 build-windows.bat 会先执行 prebuild-install --runtime=electron 获取）
+# （CI 与 desktop/build-windows.bat 会先执行 prebuild-install --runtime=electron 获取）
 npmRebuild: false
 
 win:
@@ -50,7 +51,7 @@ win:
     - target: nsis
       arch:
         - x64
-  icon: build-resources/icon.ico
+  icon: desktop/build-resources/icon.ico
   artifactName: EMR-Local-Setup-${version}-x64.${ext}
 
 nsis:

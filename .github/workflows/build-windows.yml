@@ -33,7 +33,7 @@ jobs:
           ls -l build/Release/*.node
 
       - name: Build Windows NSIS installer (.exe)
-        run: npx electron-builder --win nsis --x64 --publish never
+        run: npx electron-builder --config desktop/electron-builder.yml --win nsis --x64 --publish never
 
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
