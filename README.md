@@ -2,6 +2,8 @@
 
 AI 驱动的电子病历系统，内置 **19 种病历文书**（3 大类，支持自定义扩展）、多模型 AI 接入、SQLite 本地持久化，可完全离线运行。
 
+> **初次使用？** 面向临床医生的零基础操作指南请查看：[临床医生使用手册（病历书写版）](summarize%20log/%E4%B8%B4%E5%BA%8A%E5%8C%BB%E7%94%9F%E4%BD%BF%E7%94%A8%E6%89%8B%E5%86%8C-%E7%97%85%E5%8E%86%E4%B9%A6%E5%86%99%E7%89%88.md)——涵盖 5 分钟上手流程、全部按钮说明、功能联动关系、常见场景与 FAQ。
+
 ---
 
 ## 快速开始
@@ -159,6 +161,7 @@ emr-local-v2/
 ├── ui-preview/               # UI 预览页面（v3 工作台预览等）
 │   ├── v3-preview.html
 │   └── EMR Local v3 开发日志.html
+├── summarize log/            # 开发日志、方案文档与临床医生使用手册
 ├── data/                     # SQLite DB + prompt-templates + backup
 └── scripts/                  # 完整性检查 / E2E 测试 / 数据修复
 ```
@@ -240,6 +243,7 @@ RAG_AUTO_ROUTE=false
 
 ## 更新记录
 
+- [临床医生使用手册（2026-12-27）](summarize%20log/%E4%B8%B4%E5%BA%8A%E5%8C%BB%E7%94%9F%E4%BD%BF%E7%94%A8%E6%89%8B%E5%86%8C-%E7%97%85%E5%8E%86%E4%B9%A6%E5%86%99%E7%89%88.md)：新增面向零基础临床医生的病历书写使用手册（仅聚焦病历书写功能与按钮联动）。
 - [开发日志（2026-12-27）]：Electron 桌面应用改造（v9.11）——新增 `desktop/` 目录、electron-builder 打包白名单、GitHub Actions 自动构建 Windows 安装包；better-sqlite3 改用官方 Electron 预编译包，解决 CI 源码编译失败问题。同日目录重构（v10.01）：桌面端文件统一归入 `desktop/`，清理 2026-07-01 遗留的 `electron-builder/` 备份目录。
 - [开发日志（2026-12-21）]：新增 `ui-preview/v3-preview.html`（EMR Local v3 病历工作台预览，暖白青绿主题）与开发日志，更新 `style.css` / `index.html` / `app.js` / `ChatArea.js` / `EmrPreview.js` 等 UI 样式与交互逻辑。
 - [开发日志（2026-12-20）]：UI 重构与 SVG 图标组件化，新增 `ui-preview/v2-preview.html` 预览页面，优化 ChatArea / DiseaseTree / EmrPreview 组件样式。
