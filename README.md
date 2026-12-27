@@ -6,15 +6,19 @@ AI 驱动的电子病历系统，内置 **19 种病历文书**（3 大类，支�
 
 ## 快速开始
 
-> 需 Node.js 18+。首次运行自动创建 `data/emr-local.db`，无需手动配置。
+> 需 Node.js 18+（Windows 安装包方式除外）。首次运行自动创建 `data/emr-local.db`，无需手动配置。
 
 ### Windows
 
-**方式 1：双击 `start.bat`（推荐）**
+**方式 1：桌面安装包（.exe，免 Node.js）**
+
+从 [Releases 页面](https://github.com/liqi3333/emr-local-v2/releases) 下载 `EMR-Local-Setup-*.exe` 安装，完成后双击桌面「电子病历工作台」启动。发布 `v*` 标签时由 GitHub Actions 自动构建。
+
+**方式 2：双击 `start.bat`**
 
 自动完成依赖安装、`.env` 创建、启动服务并打开浏览器。关闭窗口即停止服务。
 
-**方式 2：cmd（命令提示符）**
+**方式 3：cmd（命令提示符）**
 
 ```cmd
 cd /d D:\path\to\emr-local-v2
@@ -22,7 +26,7 @@ npm install
 npm start          # http://localhost:8000
 ```
 
-**方式 3：PowerShell**
+**方式 4：PowerShell**
 
 PowerShell 默认禁止运行 `npm.ps1`，必须用 `npm.cmd`：
 
@@ -54,6 +58,8 @@ npm run dev            # 开发模式：文件变更自动重启
 |------|------|
 | `npm start` | 启动服务（生产用法） |
 | `npm run dev` | 启动并监听文件变更自动重启 |
+| `npm run electron:dev` | 启动 Electron 桌面版（开发模式） |
+| `npm run electron:build:win` | 本地构建 Windows 安装包（或双击 `desktop/build-windows.bat`） |
 | `Ctrl+C` | 停止服务（在运行窗口内） |
 
 ### 端口 8000 被占用
@@ -125,6 +131,7 @@ DEFAULT_PROVIDER=ollama
 | **疾病目录管理器** | 访问 `/diseases` 管理疾病分类/图标/颜色，重命名自动同步历史记录 |
 | **患者管理** | 顶部摘要条展示姓名/性别/年龄/床号/住院号，Excel 风格列表支持搜索/排序/分页及身份证/籍贯/地址维护，跨患者数据安全守卫 |
 | **SQLite 持久化** | 版本化迁移、服务端过滤与分页、6 个索引、SQL 注入防护 |
+| **Electron 桌面版** | `desktop/` 提供桌面应用打包；GitHub Actions 随 `v*` 标签自动构建 Windows 安装包（.exe）；better-sqlite3 采用官方预编译包，免本地编译环境 |
 
 ---
 
@@ -134,6 +141,12 @@ DEFAULT_PROVIDER=ollama
 emr-local-v2/
 ├── server.js                 # Express 入口
 ├── start.bat                 # Windows 一键启动脚本
+├── desktop/                  # Electron 桌面版
+│   ├── electron/             # main.js（主进程）/ preload.js
+│   ├── electron-builder.yml  # 打包配置（白名单机制，排除 .env/data/日志）
+│   ├── build-windows.bat     # Windows 一键构建安装包脚本
+│   └── build-resources/      # 应用图标（icon.png / icon.ico）
+├── .github/workflows/        # GitHub Actions：发布 v* 标签自动构建 Windows 安装包
 ├── src/
 │   ├── routes/               # API 路由（crud / api / prompts / recordTypes / diseases / knowledge / evolution / settings）
 │   ├── services/             # 服务层（database / ai / ai-mock / promptTemplates / recordRegistry / diseaseRegistry / knowledge / templateEvolution / envWriter）
@@ -186,6 +199,7 @@ RAG_AUTO_ROUTE=false
 |----|------|
 | 后端 | Node.js 18+ / Express (CommonJS) |
 | 前端 | Vanilla JS (ES Modules) / CSS Custom Properties |
+| 桌面端 | Electron 35 / electron-builder（NSIS 安装包，Windows x64） |
 | 数据库 | SQLite (better-sqlite3, WAL 模式) |
 | AI | OpenAI / Claude / Gemini / DeepSeek / Ollama |
 | 流式 | Server-Sent Events (SSE) |
@@ -226,6 +240,7 @@ RAG_AUTO_ROUTE=false
 
 ## 更新记录
 
+- [开发日志（2026-12-27）]：Electron 桌面应用改造（v9.11）——新增 `desktop/` 目录、electron-builder 打包白名单、GitHub Actions 自动构建 Windows 安装包；better-sqlite3 改用官方 Electron 预编译包，解决 CI 源码编译失败问题。同日目录重构（v10.01）：桌面端文件统一归入 `desktop/`，清理 2026-07-01 遗留的 `electron-builder/` 备份目录。
 - [开发日志（2026-12-21）]：新增 `ui-preview/v3-preview.html`（EMR Local v3 病历工作台预览，暖白青绿主题）与开发日志，更新 `style.css` / `index.html` / `app.js` / `ChatArea.js` / `EmrPreview.js` 等 UI 样式与交互逻辑。
 - [开发日志（2026-12-20）]：UI 重构与 SVG 图标组件化，新增 `ui-preview/v2-preview.html` 预览页面，优化 ChatArea / DiseaseTree / EmrPreview 组件样式。
 - [开发日志（2026-12-17）](summarize%20log/%E5%BC%80%E5%8F%91%E6%97%A5%E5%BF%97-20261217.md)：单字段生成与跨标签参考勾选、现代化浅色 UI 重构、术前讨论字段扩展与人员选择器、整份/单项可复用模板、提示词专业化升级及全站删除二次确认。
