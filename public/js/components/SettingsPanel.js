@@ -156,6 +156,21 @@ async function saveConfigToBackend(config) {
   }
 }
 
+/** Thinking level options (Ollama native `think` / OpenAI-compatible `reasoning_effort`) */
+const THINK_LEVEL_OPTIONS = [
+  { value: 'off', label: 'Off（关闭）' },
+  { value: 'default', label: '默认（跟随模型）' },
+  { value: 'low', label: 'Low（低）' },
+  { value: 'medium', label: 'Medium（中）' },
+  { value: 'high', label: 'High（高）' },
+  { value: 'xhigh', label: 'XHigh（超高）' },
+];
+
+function formatThinkBadge(level) {
+  const map = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'XHigh', max: 'Max', true: 'Think', default: '默认' };
+  return map[String(level || '').toLowerCase()] || '';
+}
+
 /** Update the header badge and store state */
 async function updateModelUI() {
   const badge = document.getElementById('modelBadge');
@@ -174,13 +189,17 @@ async function updateModelUI() {
       const provider = PROVIDERS.find(p => p.id === config.defaultProvider);
       const providerConfig = config[config.defaultProvider];
       if (provider && providerConfig && providerConfig.model) {
-        badge.textContent = `🧠 ${provider.label} - ${providerConfig.model}`;
+        const displayLabel = providerConfig.name || provider.label;
+        const thinkSuffix = formatThinkBadge(config.thinkLevel);
+        badge.textContent = `🧠 ${displayLabel} - ${providerConfig.model}${thinkSuffix ? ` · ${thinkSuffix}` : ''}`;
         store.setState({
           activeModel: {
+            name: displayLabel,
             provider: config.defaultProvider,
             model: providerConfig.model,
             baseUrl: providerConfig.baseUrl,
             apiKey: providerConfig.apiKey,
+            thinkLevel: config.thinkLevel || 'off',
           }
         });
         return;
@@ -256,6 +275,23 @@ export class SettingsPanel {
     const body = document.createElement('div');
     body.className = 'modal-body';
     body.id = 'settingsModalBody';
+    // Bind event delegation ONCE to prevent duplicate handlers on re-render
+    body.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-action]');
+      if (!btn) return;
+      const action = btn.dataset.action;
+      const modelItem = btn.closest('.model-item');
+      const modelId = modelItem ? modelItem.dataset.modelId : null;
+      if (action === 'close') {
+        this.close();
+      } else if (action === 'select' && modelId) {
+        this._selectModel(modelId);
+      } else if (action === 'edit' && modelId) {
+        this._editModel(modelId);
+      } else if (action === 'delete' && modelId) {
+        this._deleteModel(modelId);
+      }
+    });
     this._modalEl.appendChild(body);
 
     // ── Footer ──
@@ -352,40 +388,71 @@ export class SettingsPanel {
       for (const prov of PROVIDERS) {
         const providerConfig = config[prov.id];
         if (!providerConfig) continue;
-        // Only show providers that have an API key configured
-        // （ollama 是本地服务，不需要 API Key）
-        if (!providerConfig.apiKey && prov.id !== 'ollama') continue;
+        // Show provider if API key is configured, or ollama (local), or custom with baseUrl/model
+        const hasCustomEndpoint = prov.id === 'custom' && (providerConfig.baseUrl || providerConfig.model);
+        if (!providerConfig.apiKey && prov.id !== 'ollama' && !hasCustomEndpoint) continue;
 
         // Ollama 本地模型：每个已安装模型单独列一项，方便手动切换
         let variants = null;
         if (prov.id === 'ollama') {
           variants = (prov.models || []).map((m) => ({ ...m }));
           if (providerConfig.model && !variants.some((v) => v.value === providerConfig.model)) {
-            variants.unshift({ value: providerConfig.model, label: providerConfig.model });
+            variants.unshift({ value: providerConfig.model, label: providerConfig.name || providerConfig.model });
           }
         }
 
+        const displayName = providerConfig.name || prov.label;
         if (!variants || variants.length === 0) {
           addProviderCard(
             prov,
             providerConfig.model || '',
-            `${prov.label} — ${providerConfig.model || '未配置模型'}`,
+            `${displayName} — ${providerConfig.model || '未配置模型'}`,
             `__provider__${prov.id}`,
           );
           continue;
         }
 
         for (const v of variants) {
+          const cardTitle = (providerConfig.model === v.value && providerConfig.name)
+            ? `${providerConfig.name} · ${v.value}`
+            : `${prov.label} · ${v.label}`;
           addProviderCard(
             prov,
             v.value,
-            `${prov.label} · ${v.label}`,
+            cardTitle,
             `__provider__${prov.id}::${v.value}`,
           );
         }
       }
     }
     body.appendChild(list);
+
+    // ── Thinking Level Quick Switcher ──
+    const curThink = config?.thinkLevel || 'off';
+    const thinkBox = document.createElement('div');
+    thinkBox.style.cssText =
+      'margin-top:12px;padding:10px 12px;background:var(--bg-subtle);border:1px solid var(--border);border-radius:var(--radius-sm);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap';
+    thinkBox.innerHTML = `
+      <div style="font-size:12.5px;color:var(--text-secondary)">
+        <strong style="color:var(--text)">思考档位</strong>
+        <span style="margin-left:6px;font-size:11.5px;color:var(--text-muted)">适用于 Ollama / 支持 reasoning_effort 的模型</span>
+      </div>
+      <select id="spThinkSelect" style="height:28px;padding:0 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface);font-size:12.5px;color:var(--text)">
+        ${THINK_LEVEL_OPTIONS.map(o => `<option value="${o.value}" ${curThink === o.value ? 'selected' : ''}>${o.label}</option>`).join('')}
+      </select>
+    `;
+    thinkBox.querySelector('#spThinkSelect')?.addEventListener('change', async (e) => {
+      const nextLevel = e.target.value;
+      const res = await saveConfigToBackend({ thinkLevel: nextLevel });
+      if (res.success) {
+        if (this._currentConfig) this._currentConfig.thinkLevel = nextLevel;
+        await updateModelUI();
+        store.toast?.('success', `思考档位已切换为：${THINK_LEVEL_OPTIONS.find(o => o.value === nextLevel)?.label || nextLevel}`);
+      } else {
+        alert(`思考档位保存失败：${res.error || '请重试'}`);
+      }
+    });
+    body.appendChild(thinkBox);
 
     // ── OAuth hint ──
     const oauthHint = document.createElement('div');
@@ -410,26 +477,6 @@ export class SettingsPanel {
     formContainer.id = 'modelFormContainer';
     formContainer.style.display = 'none';
     body.appendChild(formContainer);
-
-    // ── Event delegation on body ──
-    body.addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-action]');
-      if (!btn) return;
-
-      const action = btn.dataset.action;
-      const modelItem = btn.closest('.model-item');
-      const modelId = modelItem ? modelItem.dataset.modelId : null;
-
-      if (action === 'close') {
-        this.close();
-      } else if (action === 'select' && modelId) {
-        this._selectModel(modelId);
-      } else if (action === 'edit' && modelId) {
-        this._editModel(modelId);
-      } else if (action === 'delete' && modelId) {
-        this._deleteModel(modelId);
-      }
-    });
 
     // OAuth link
     oauthHint.querySelector('#oauthLink')?.addEventListener('click', (e) => {
@@ -477,7 +524,7 @@ export class SettingsPanel {
         // Also sync to localStorage for api.js
         const model = {
           id: 'current',
-          name: providerId,
+          name: providerConfig.name || providerId,
           provider: providerId,
           baseUrl: providerConfig.baseUrl || '',
           modelName,
@@ -518,11 +565,12 @@ export class SettingsPanel {
         const providerConfig = config[providerId];
         this._editingId = id;
         this._showForm({
-          name: providerId,
+          name: providerConfig.name || '',
           provider: providerId,
           baseUrl: providerConfig.baseUrl || '',
           modelName: pickedModel || providerConfig.model || '',
           apiKey: providerConfig.apiKey || '',
+          thinkLevel: config.thinkLevel || 'off',
         });
       }
       return;
@@ -618,6 +666,11 @@ export class SettingsPanel {
       </div>
       <input id="mfModelName" type="text" placeholder="输入自定义模型名" value="${this._escapeHtml(currentModelName)}" style="display:${currentModels.length === 0 || !currentModels.some(m => m.value === currentModelName) ? 'block' : 'none'}" />
 
+      <label>思考档位</label>
+      <select id="mfThinkLevel">
+        ${THINK_LEVEL_OPTIONS.map(o => `<option value="${o.value}" ${(model?.thinkLevel || this._currentConfig?.thinkLevel || 'off') === o.value ? 'selected' : ''}>${o.label}</option>`).join('')}
+      </select>
+
       <label>API Key</label>
       <div style="position:relative">
         <input id="mfApiKey" type="password" placeholder="sk-..." value="${this._escapeHtml(model?.apiKey || '')}" style="width:100%;padding-right:36px;box-sizing:border-box" />
@@ -698,9 +751,11 @@ export class SettingsPanel {
   }
 
   async _saveForm(form) {
+    const displayName = form.querySelector('#mfName').value.trim();
     const provider = form.querySelector('#mfProvider').value;
     const baseUrl = form.querySelector('#mfBaseUrl').value.trim();
     const modelName = form.querySelector('#mfModelName').value.trim();
+    const thinkLevel = form.querySelector('#mfThinkLevel')?.value || 'off';
     const apiKey = form.querySelector('#mfApiKey').value.trim();
 
     if (!baseUrl) {
@@ -711,13 +766,13 @@ export class SettingsPanel {
       alert('请输入模型名称 (Model Name)');
       return;
     }
-    if (!apiKey && provider !== 'ollama' && !this._editingId) {
+    if (!apiKey && provider !== 'ollama' && provider !== 'custom' && !this._editingId) {
       alert('请输入 API Key');
       return;
     }
 
-    // 保存到 .env 文件
-    const savePayload = { provider, baseUrl, model: modelName };
+    // 保存到 .env 文件并实时同步 process.env
+    const savePayload = { provider, name: displayName, baseUrl, model: modelName, thinkLevel };
     if (apiKey) savePayload.apiKey = apiKey;
 
     const saveRes = await saveConfigToBackend(savePayload);
@@ -726,10 +781,11 @@ export class SettingsPanel {
       // 双写：同时写入 localStorage（供 api.js 使用）
       const model = {
         id: 'current',
-        name: provider,
+        name: displayName || provider,
         provider,
         baseUrl,
         modelName,
+        thinkLevel,
         apiKey: apiKey || '(已配置)',
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
@@ -737,7 +793,7 @@ export class SettingsPanel {
       localStorage.setItem('models', JSON.stringify([model]));
       localStorage.setItem('activeModelId', 'current');
 
-      alert('配置已保存到 .env 文件！请重启服务器使配置生效。');
+      store.toast?.('success', '模型配置已保存并立即生效！');
       await updateModelUI();
     } else {
       alert(`保存失败：${saveRes.error || '请重试。'}`);

@@ -15,9 +15,9 @@
  */
 import { store } from '../store.js';
 import * as api from '../services/api.js';
-import { formatGenerationStats } from '../utils/stats.js';
+import { createStatsElement } from '../utils/stats.js';
 import { getPatientInfo } from '../utils/patient.js';
-import { parseEmrUpdate } from '../utils/emrUpdate.js';
+import { parseEmrUpdate, stripThinkTags } from '../utils/emrUpdate.js';
 
 // Keep the chat prompt bounded so prefill time does not grow with history.
 const MAX_HISTORY_MESSAGES = 8;
@@ -50,13 +50,15 @@ function _formatPatient(p) {
  */
 function _visibleStreamText(text) {
   if (!text) return '';
-  const trimmed = text.trimStart();
+  const clean = stripThinkTags(text);
+  if (!clean) return '';
+  const trimmed = clean.trimStart();
   // Some prompts make the model answer with JSON only (no prose, no fence).
   // Nothing is readable there, so the caller shows a progress hint instead.
   if (trimmed.startsWith('{') || trimmed.startsWith('[')) return '';
 
-  const fence = text.indexOf('```');
-  let visible = fence >= 0 ? text.slice(0, fence) : text;
+  const fence = clean.indexOf('```');
+  let visible = fence >= 0 ? clean.slice(0, fence) : clean;
   const bare = visible.search(/\n\s*\{|\{\s*"/);
   if (bare >= 0) visible = visible.slice(0, bare);
   return visible.trimEnd();
@@ -96,6 +98,38 @@ export class ChatArea {
     this._targetBarEl = null;
     this._targetSelectEl = null;
     this._refHintEl = null;
+    this._statsOpenMap = new Map();
+  }
+
+  _chatStorageKey(patientId = store.state.currentPatient?.id) {
+    return `emr_chat_history_${patientId || 'default'}`;
+  }
+
+  _saveChatHistory(messages = store.state.chatMessages, patientId = store.state.currentPatient?.id) {
+    try {
+      const list = (messages || [])
+        .filter((m) => m && !m.streaming && m.content)
+        .slice(-60)
+        .map((m) => ({
+          role: m.role,
+          content: m.content,
+          timestamp: m.timestamp,
+          ...(m.stats ? { stats: m.stats } : {}),
+          ...(m.appliedToRecord ? { appliedToRecord: true } : {}),
+        }));
+      localStorage.setItem(this._chatStorageKey(patientId), JSON.stringify(list));
+    } catch { /* quota or private mode */ }
+  }
+
+  _loadChatHistory(patientId = store.state.currentPatient?.id) {
+    try {
+      const raw = localStorage.getItem(this._chatStorageKey(patientId));
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
   }
 
   // ────────────────────────────────────────────────────────────────
@@ -106,6 +140,12 @@ export class ChatArea {
     this._setupEventListeners();
     this._renderTargetBar();
     this._subscribeToStore();
+    const restored = this._loadChatHistory();
+    if (restored.length > 0 && (!store.state.chatMessages || store.state.chatMessages.length === 0)) {
+      store.setState({ chatMessages: restored });
+    } else {
+      this.renderMessages();
+    }
     this._updateInputState();
   }
 
@@ -163,7 +203,9 @@ export class ChatArea {
       });
       overlay.querySelector('#confirmDelete').addEventListener('click', () => {
         close();
+        this._statsOpenMap.clear();
         store.setState({ chatMessages: [] });
+        this._saveChatHistory([]);
         store.toast('info', '已清空对话记录');
       });
       document.getElementById('modalContainer').appendChild(overlay);
@@ -186,13 +228,24 @@ export class ChatArea {
       store.subscribe('currentDisease', () => this._updateInputState()),
     );
     this._unsub.push(
-      store.subscribe('activeType', () => this._updateTargetBar()),
+      store.subscribe('activeType', () => {
+        this._updateTargetBar();
+        if (!store.state.loading) this.renderMessages();
+      }),
     );
     this._unsub.push(
       store.subscribe('recordRegistry', () => this._updateTargetBar()),
     );
     this._unsub.push(
       store.subscribe('contextSelection', () => this._updateRefHint()),
+    );
+    this._unsub.push(
+      store.subscribe('currentPatient', (next, prev) => {
+        if ((next?.id || '') === (prev?.id || '')) return;
+        this._statsOpenMap.clear();
+        const restored = this._loadChatHistory(next?.id);
+        store.setState({ chatMessages: restored });
+      }),
     );
   }
 
@@ -402,14 +455,16 @@ export class ChatArea {
         const update = this._parseEmrUpdate(fullContent);
         if (update.parsed && store.state.currentDisease) {
           const applied = this._applyEmrUpdate(update.parsed, lockedField);
+          if (applied) last.appliedToRecord = true;
           last.content = update.cleaned
-            || (applied ? this._describeUpdate(update.parsed) : fullContent);
+            || (applied ? this._describeUpdate(update.parsed) : stripThinkTags(fullContent));
         } else {
-          last.content = update.cleaned || fullContent;
+          last.content = update.cleaned || stripThinkTags(fullContent);
         }
         last.content = _dedupeRepeatedText(last.content);
 
         store.setState({ chatMessages: final });
+        this._saveChatHistory(final);
       }
     } catch (err) {
       // 6. Error — toast + stop streaming UI
@@ -432,6 +487,7 @@ export class ChatArea {
         }
       }
       store.setState({ chatMessages: msgs, error: err.message });
+      this._saveChatHistory(msgs);
     } finally {
       store.setState({ loading: false, loadingLabel: '' });
     }
@@ -512,7 +568,8 @@ export class ChatArea {
     }
 
     if (writeMode && systemPrompt) {
-      systemPrompt += '\n\n如果医生只是提问，而不是提供病情资料或要求书写病历，就正常回答，不要输出 JSON。';
+      // Keep the strict JSON requirement clear so local models reliably emit structured fields.
+      systemPrompt += '\n\n请直接输出包含全部字段的严格 JSON 对象（键名使用英文），不要省略字段。';
     } else {
       systemPrompt = this._buildChatSystemPrompt(typeConfig, disease, patientInfo, writeMode, rolePrompt, lockedField);
     }
@@ -540,10 +597,10 @@ export class ChatArea {
       : '';
     parts.push(
       lockedField
-        ? `【本次任务】只修改「${lockedLabel}」（JSON 键：${lockedField}），禁止输出其他字段。`
+        ? `【本次任务】只修改「${lockedLabel}」（JSON 键：${lockedField}），请直接输出如下格式：{"${lockedField}":"修改后的内容"}，禁止输出其他字段。`
         : writeMode
           ? '【本次任务】请输出完整病历 JSON，包含全部字段。'
-          : '【本次任务】如需修改病历，只输出被修改字段的 JSON（英文键）。',
+          : '【本次任务】如需修改病历，请按英文键输出被修改字段的 JSON（例如 {"字段英文键":"修改后的内容"}）。',
     );
 
     for (let i = apiMessages.length - 1; i >= 0; i--) {
@@ -595,16 +652,20 @@ export class ChatArea {
       '3. 不要用中文名作为 JSON 键，不要在 JSON 之外重复病历正文。',
     );
     if (lockedField) {
-      lines.push(`4. 本次仅修改「${fields[0]?.label || lockedField}」（键：${lockedField}），禁止输出其他字段。`);
+      const targetLabel = fields[0]?.label || lockedField;
+      lines.push(
+        `4. 本次仅修改「${targetLabel}」（键：${lockedField}），禁止输出其他字段。`,
+        `5. 输出示例：\`\`\`json\n{"${lockedField}":"这里填写修改后的完整内容"}\n\`\`\``,
+      );
     } else if (writeMode) {
       lines.push('4. 用户提供了病情资料或要求书写病历时，输出全部字段，且每段内容要完整具体，不要只写一句概括。');
     } else {
       lines.push(
         '4. 只修改用户点名的字段，未提到的字段一律不要输出；被修改字段输出完整的新值。',
         '5. 若用户要求重新生成整份病历，则输出全部字段。',
+        '6. 仅在纯咨询医学知识且与修改当前病历无关时，才直接回答不输出 JSON。',
       );
     }
-    lines.push('6. 若无需修改病历，直接回答，不要输出 JSON。');
     return lines.join('\n');
   }
 
@@ -669,9 +730,7 @@ export class ChatArea {
     }
     store.setTypeData(activeType, { ...current, ...filtered });
     window._emrPreview?._markDirty?.(activeType);
-    // The record content was just modified by chat, so the previous
-    // "重新生成" stats no longer describe what is on screen.
-    store.setState({ lastGenerationStats: null });
+    // Keep generation stats visible even after subsequent chat edits.
     store.toast('info', '病历已更新（AI 草稿 · 待审核）');
     return true;
   }
@@ -774,14 +833,71 @@ export class ChatArea {
         div.appendChild(timeDiv);
       }
 
-      // Generation stats (Ollama only; hidden in mock mode)
+      // Persistent detailed generation stats card (always visible per AI reply)
       if (msg.role !== 'user' && msg.stats) {
-        const statsText = formatGenerationStats(msg.stats);
-        if (statsText) {
-          const statsDiv = document.createElement('div');
-          statsDiv.className = 'chat-stats';
-          statsDiv.textContent = `⏱ ${statsText}`;
-          div.appendChild(statsDiv);
+        const msgKey = msg.timestamp || `${msg.role}_${(msg.content || '').slice(0, 16)}`;
+        const statsEl = createStatsElement(msg.stats, 'chat', {
+          defaultOpen: !!this._statsOpenMap.get(msgKey),
+        });
+        if (statsEl) {
+          statsEl.addEventListener('toggle', () => {
+            this._statsOpenMap.set(msgKey, statsEl.open);
+          });
+          div.appendChild(statsEl);
+        }
+      }
+
+      // Always show one-click "填入「字段」" bar on completed AI replies
+      // (skip pure system receipts like "✅ 已更新病历字段：...").
+      const isReceiptOnly = /^\s*✅\s*已更新病历字段/.test(msg.content || '');
+      if (msg.role !== 'user' && !msg.streaming && msg.content && !isReceiptOnly) {
+        const activeType = store.state.activeType || 'firstCourse';
+        const typeConfig = store.getTypeConfig(activeType);
+        const fields = (typeConfig?.fields || []).filter(
+          (f) => f.enabled !== false && !/(signed|signature)$/i.test(f.key),
+        );
+        if (fields.length > 0) {
+          const bar = document.createElement('div');
+          bar.className = 'msg-apply-bar';
+
+          const select = document.createElement('select');
+          select.className = 'msg-apply-select';
+          const preferredKey = this._targetFieldKey
+            || window._emrPreview?._selectedFieldKey
+            || fields[0].key;
+          for (const f of fields) {
+            const opt = document.createElement('option');
+            opt.value = f.key;
+            opt.textContent = f.label;
+            if (f.key === preferredKey) opt.selected = true;
+            select.appendChild(opt);
+          }
+
+          const applyBtn = document.createElement('button');
+          applyBtn.type = 'button';
+          applyBtn.className = 'msg-apply-btn';
+          const syncBtnLabel = () => {
+            const label = fields.find(f => f.key === select.value)?.label || '字段';
+            applyBtn.textContent = `填入「${label}」`;
+          };
+          syncBtnLabel();
+          select.addEventListener('change', syncBtnLabel);
+
+          applyBtn.addEventListener('click', () => {
+            const targetKey = select.value;
+            const targetLabel = fields.find(f => f.key === targetKey)?.label || targetKey;
+            const cleanText = stripThinkTags(msg.content);
+            const ok = this._applyEmrUpdate({ [targetKey]: cleanText }, targetKey);
+            if (ok) {
+              applyBtn.textContent = `✓ 已填入「${targetLabel}」`;
+              setTimeout(syncBtnLabel, 1500);
+              store.toast('success', `已填入「${targetLabel}」`);
+            }
+          });
+
+          bar.appendChild(select);
+          bar.appendChild(applyBtn);
+          div.appendChild(bar);
         }
       }
 

@@ -39,6 +39,7 @@ class Store {
       activeType: 'firstCourse',         // current type ID within active category
       currentRecordId: null,             // ID of the record being edited (null = new)
       lastGenerationStats: null,         // { typeId, ...stats } for the last generation
+      generationStatsByType: {},         // { [typeId]: stats } persistent per record type
       contextSelection: {},              // { [typeId]: string[] } checked field keys for prompt context
       recordDates: {},                   // { [typeId]: string } custom date/time per record type
 
@@ -120,6 +121,7 @@ class Store {
       activeType: 'firstCourse',
       currentRecordId: null,
       lastGenerationStats: null,
+      generationStatsByType: {},
       contextSelection: {},
       recordDates: {},
       ...keep,
@@ -151,8 +153,8 @@ class Store {
         'nursingAssessmentData', 'nursingPlanData', 'nursingRecordSheetData',
       ].forEach(k => { slots[k] = null; });
     }
-    this._state = { ...this._state, ...slots, currentRecordId: null, lastGenerationStats: null, contextSelection: {}, recordDates: {} };
-    this._notify([...Object.keys(slots), 'currentRecordId', 'lastGenerationStats', 'contextSelection', 'recordDates'], prevState);
+    this._state = { ...this._state, ...slots, currentRecordId: null, lastGenerationStats: null, generationStatsByType: {}, contextSelection: {}, recordDates: {} };
+    this._notify([...Object.keys(slots), 'currentRecordId', 'lastGenerationStats', 'generationStatsByType', 'contextSelection', 'recordDates'], prevState);
   }
 
   /**
@@ -323,6 +325,28 @@ class Store {
       total += keys.length;
     }
     return total;
+  }
+
+  /** Get persisted generation stats for a record type. */
+  getGenerationStats(typeId = this._state.activeType) {
+    const map = this._state.generationStatsByType || {};
+    if (map[typeId]) return map[typeId];
+    const last = this._state.lastGenerationStats;
+    return last && last.typeId === typeId ? last : null;
+  }
+
+  /** Persist generation stats for a record type (kept across tab switches/edits). */
+  setGenerationStats(typeId, stats) {
+    const map = { ...(this._state.generationStatsByType || {}) };
+    if (stats && typeof stats === 'object') {
+      const normalized = { ...stats, typeId };
+      map[typeId] = normalized;
+      this.setState({ generationStatsByType: map, lastGenerationStats: normalized });
+    } else {
+      delete map[typeId];
+      const nextLast = this._state.lastGenerationStats?.typeId === typeId ? null : this._state.lastGenerationStats;
+      this.setState({ generationStatsByType: map, lastGenerationStats: nextLast });
+    }
   }
 
   /** Get custom record date/time string for a record type. */

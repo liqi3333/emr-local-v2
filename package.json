@@ -5,7 +5,10 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "node --watch server.js"
+    "dev": "node --watch server.js",
+    "electron:dev": "electron electron/main.js",
+    "electron:rebuild": "electron-rebuild -f -w better-sqlite3",
+    "electron:build:win": "electron-builder --win nsis --x64 --publish never"
   },
   "dependencies": {
     "better-sqlite3": "^12.10.0",
@@ -13,6 +16,11 @@
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "express-rate-limit": "^7.5.0"
+  },
+  "devDependencies": {
+    "@electron/rebuild": "^3.7.2",
+    "electron": "^35.2.0",
+    "electron-builder": "^26.0.12"
   },
   "private": true,
   "allowScripts": {

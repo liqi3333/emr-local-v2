@@ -10,7 +10,7 @@
 import { store } from '../store.js';
 import { db } from '../db.js';
 import * as api from '../services/api.js';
-import { formatGenerationStats } from '../utils/stats.js';
+import { createStatsElement } from '../utils/stats.js';
 import { getPatientInfo } from '../utils/patient.js';
 import { icon } from '../utils/icons.js';
 
@@ -608,17 +608,20 @@ export class EmrPreview {
     titleEl.textContent = typeConfig.label;
     titleRow.appendChild(titleEl);
 
-    const lastStats = store.state.lastGenerationStats;
-    if (lastStats && lastStats.typeId === activeType) {
-      const statsText = formatGenerationStats(lastStats);
-      if (statsText) {
-        const statsBadge = document.createElement('div');
-        statsBadge.className = 'emr-paper-stats';
-        statsBadge.textContent = statsText;
-        titleRow.appendChild(statsBadge);
+    paperSheet.appendChild(titleRow);
+
+    // Persistent generation stats card (always shown when stats exist for this type)
+    const typeStats = store.getGenerationStats(activeType);
+    if (typeStats) {
+      const statsEl = createStatsElement(typeStats, 'record', { defaultOpen: !!this._statsOpenByType?.[activeType] });
+      if (statsEl) {
+        statsEl.addEventListener('toggle', () => {
+          if (!this._statsOpenByType) this._statsOpenByType = {};
+          this._statsOpenByType[activeType] = statsEl.open;
+        });
+        paperSheet.appendChild(statsEl);
       }
     }
-    paperSheet.appendChild(titleRow);
 
     // Patient metadata subtitle line (v3 editorial header)
     const pt = store.state.currentPatient || {};
@@ -1258,7 +1261,7 @@ export class EmrPreview {
       store.toast('info', '请先选择疾病');
       return;
     }
-    store.setState({ loading: true, loadingLabel: '重新生成中...', lastGenerationStats: null });
+    store.setState({ loading: true, loadingLabel: '重新生成中...' });
     this._setGenerationProgress('重新生成中…');
     try {
       const activeType = store.state.activeType;
@@ -1296,14 +1299,17 @@ export class EmrPreview {
         // Set stats BEFORE the data: only setTypeData triggers a render now,
         // so the panel is rebuilt once with the final content and stats
         // together (no double fade-in flash at the end).
+        if (result.stats) {
+          store.setGenerationStats(activeType, {
+            ...result.stats,
+            scopeLabel: '整份生成',
+          });
+        }
         store.setState({
           loading: false,
           loadingLabel: '',
           error: null,
           currentRecordId: null,
-          lastGenerationStats: result.stats
-            ? { ...result.stats, typeId: activeType }
-            : null,
         });
         this._clearGenerationProgress();
         for (const k of Object.keys(result.emr || {})) {
@@ -1319,7 +1325,6 @@ export class EmrPreview {
           loading: false,
           loadingLabel: '',
           error: 'AI 返回空数据，请重试',
-          lastGenerationStats: null,
         });
         store.toast('error', '生成失败，请重试');
       }
@@ -1329,7 +1334,6 @@ export class EmrPreview {
         loading: false,
         loadingLabel: '',
         error: err.message,
-        lastGenerationStats: null,
       });
       store.toast('error', err.message);
     }
@@ -1356,7 +1360,7 @@ export class EmrPreview {
       if (allData[k]) currentData[k] = allData[k];
     }
 
-    store.setState({ loading: true, loadingLabel: `生成「${fieldLabel}」中...`, lastGenerationStats: null });
+    store.setState({ loading: true, loadingLabel: `生成「${fieldLabel}」中...` });
     this._setGenerationProgress(`生成「${fieldLabel}」中…`);
 
     try {
@@ -1376,13 +1380,16 @@ export class EmrPreview {
 
       if (result.emr && Object.prototype.hasOwnProperty.call(result.emr, fieldKey)) {
         const latest = store.getActiveTypeData() || {};
+        if (result.stats) {
+          store.setGenerationStats(activeType, {
+            ...result.stats,
+            scopeLabel: `单字段·${fieldLabel}`,
+          });
+        }
         store.setState({
           loading: false,
           loadingLabel: '',
           error: null,
-          lastGenerationStats: result.stats
-            ? { ...result.stats, typeId: activeType }
-            : null,
         });
         this._clearGenerationProgress();
         this._setFieldStatus(activeType, fieldKey, 'ai');
@@ -1394,7 +1401,6 @@ export class EmrPreview {
           loading: false,
           loadingLabel: '',
           error: `生成「${fieldLabel}」失败，请重试`,
-          lastGenerationStats: null,
         });
         store.toast('error', `生成「${fieldLabel}」失败，请重试`);
       }
@@ -1404,7 +1410,6 @@ export class EmrPreview {
         loading: false,
         loadingLabel: '',
         error: err.message,
-        lastGenerationStats: null,
       });
       store.toast('error', err.message);
     }
@@ -1468,6 +1473,11 @@ export class EmrPreview {
       if (recordDateTime) {
         record.recordDateTime = recordDateTime;
       }
+      const genStats = store.getGenerationStats(activeType);
+      if (genStats && typeof genStats === 'object') {
+        const { typeId: _dropTypeId, ...statsToSave } = genStats;
+        record.generationStats = statsToSave;
+      }
       if (typeConfig?.fields) {
         for (const field of typeConfig.fields) {
           if (field.enabled === false) continue;
@@ -1522,7 +1532,13 @@ export class EmrPreview {
       store.clearAllTypeData();
       store.setState({ currentDisease: record.disease });
     }
-    store.setState({ currentRecordId: record.id, lastGenerationStats: null });
+    store.setState({ currentRecordId: record.id });
+    store.setGenerationStats(
+      record.type,
+      content._generationStats && typeof content._generationStats === 'object'
+        ? content._generationStats
+        : null,
+    );
     store.setRecordDateTime(record.type, typeof content.recordDateTime === 'string' ? content.recordDateTime : '');
     store.setTypeData(record.type, filtered);
   }

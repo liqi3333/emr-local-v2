@@ -6,7 +6,9 @@
 const fs = require("fs");
 const path = require("path");
 
-const ENV_PATH = path.join(__dirname, "../../.env");
+const ENV_PATH = process.env.EMR_DATA_DIR
+  ? path.join(process.env.EMR_DATA_DIR, ".env")
+  : path.join(__dirname, "../../.env");
 
 // Provider to env variable prefix mapping
 const PROVIDER_PREFIX_MAP = {
@@ -130,10 +132,20 @@ function upsertVariable(lines, key, value) {
   return lines;
 }
 
+const VALID_THINK_LEVELS = new Set(["off", "false", "true", "default", "low", "medium", "high", "xhigh", "max"]);
+
+function normalizeThinkLevel(raw) {
+  const v = String(raw ?? "").trim().toLowerCase();
+  if (!v || v === "false" || v === "off" || v === "none") return "off";
+  if (v === "default" || v === "auto" || v === "inherit") return "default";
+  if (VALID_THINK_LEVELS.has(v)) return v;
+  return "off";
+}
+
 /**
  * Update model configuration in .env file
- * @param {string} provider - Provider name (openai, claude, gemini, deepseek, ollama)
- * @param {object} config - Configuration object { baseUrl, model, apiKey }
+ * @param {string} provider - Provider name (openai, claude, gemini, deepseek, openrouter, ollama, custom)
+ * @param {object} config - Configuration object { name, baseUrl, model, apiKey, thinkLevel }
  * @returns {object} - { success: boolean, error?: string }
  */
 function updateEnvConfig(provider, config) {
@@ -143,26 +155,56 @@ function updateEnvConfig(provider, config) {
       return { success: false, error: `Unknown provider: ${provider}` };
     }
 
-    const { vars, lines } = readEnvFile();
+    const { lines } = readEnvFile();
 
-    // Update variables
+    // Update variables and sync process.env immediately (no restart required)
+    if (config.name !== undefined) {
+      const nameVal = String(config.name).trim();
+      upsertVariable(lines, `${prefix}_NAME`, nameVal);
+      process.env[`${prefix}_NAME`] = nameVal;
+    }
     if (config.apiKey !== undefined) {
       upsertVariable(lines, `${prefix}_API_KEY`, config.apiKey);
+      process.env[`${prefix}_API_KEY`] = config.apiKey;
     }
     if (config.baseUrl !== undefined) {
       upsertVariable(lines, `${prefix}_BASE_URL`, config.baseUrl);
+      process.env[`${prefix}_BASE_URL`] = config.baseUrl;
     }
     if (config.model !== undefined) {
       upsertVariable(lines, `${prefix}_MODEL`, config.model);
+      process.env[`${prefix}_MODEL`] = config.model;
+    }
+    if (config.thinkLevel !== undefined) {
+      const normalized = normalizeThinkLevel(config.thinkLevel);
+      upsertVariable(lines, "OLLAMA_THINK", normalized);
+      process.env.OLLAMA_THINK = normalized;
     }
 
     // Update DEFAULT_PROVIDER
     upsertVariable(lines, "DEFAULT_PROVIDER", provider);
+    process.env.DEFAULT_PROVIDER = provider;
 
     // Write back
     writeEnvFile(lines);
 
     return { success: true };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+}
+
+/**
+ * Update only the thinking level in .env (without changing active provider)
+ */
+function updateThinkLevel(thinkLevel) {
+  try {
+    const { lines } = readEnvFile();
+    const normalized = normalizeThinkLevel(thinkLevel);
+    upsertVariable(lines, "OLLAMA_THINK", normalized);
+    process.env.OLLAMA_THINK = normalized;
+    writeEnvFile(lines);
+    return { success: true, thinkLevel: normalized };
   } catch (err) {
     return { success: false, error: err.message };
   }
@@ -177,6 +219,7 @@ function getAllEnvConfig() {
 
   for (const [providerName, prefix] of Object.entries(PROVIDER_PREFIX_MAP)) {
     config[providerName] = {
+      name: vars[`${prefix}_NAME`] || "",
       apiKey: vars[`${prefix}_API_KEY`] || "",
       baseUrl: vars[`${prefix}_BASE_URL`] || "",
       model: vars[`${prefix}_MODEL`] || "",
@@ -184,11 +227,14 @@ function getAllEnvConfig() {
   }
 
   config.defaultProvider = vars["DEFAULT_PROVIDER"] || "openai";
+  config.thinkLevel = normalizeThinkLevel(vars["OLLAMA_THINK"]);
   return config;
 }
 
 module.exports = {
   updateEnvConfig,
+  updateThinkLevel,
   getAllEnvConfig,
+  normalizeThinkLevel,
   ENV_PATH,
 };

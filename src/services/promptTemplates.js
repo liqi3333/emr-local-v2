@@ -28,7 +28,10 @@ const db = require('./database');
 const recordRegistry = require('./recordRegistry');
 
 const DEFAULT_TEMPLATE_PATH = path.join(__dirname, '../data/defaultPrompts.json');
-const TEMPLATES_DIR = path.join(__dirname, '../../data/prompt-templates');
+const DATA_ROOT = process.env.EMR_DATA_DIR
+  ? path.join(process.env.EMR_DATA_DIR, 'data')
+  : path.join(__dirname, '../../data');
+const TEMPLATES_DIR = path.join(DATA_ROOT, 'prompt-templates');
 const ACTIVE_SETTING_KEY = 'active_prompt_template';
 const RESERVED_NAMES = ['default'];
 

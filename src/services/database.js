@@ -8,7 +8,10 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 
-const DB_PATH = path.join(__dirname, '../../data/emr-local.db');
+const DATA_ROOT = process.env.EMR_DATA_DIR
+  ? path.join(process.env.EMR_DATA_DIR, 'data')
+  : path.join(__dirname, '../../data');
+const DB_PATH = path.join(DATA_ROOT, 'emr-local.db');
 const DB_DIR = path.dirname(DB_PATH);
 
 // Ensure data directory exists before opening the database
@@ -590,6 +593,9 @@ class EMRDatabase {
       : this._buildRecordContent(record);
     if (record.recordDateTime) {
       content.recordDateTime = record.recordDateTime;
+    }
+    if (record._generationStats && typeof record._generationStats === 'object' && !Array.isArray(record._generationStats)) {
+      content._generationStats = record._generationStats;
     }
 
     if (isUpdate) {

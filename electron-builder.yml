@@ -1,0 +1,67 @@
+appId: com.emr.local.v2
+productName: 电子病历工作台
+copyright: Copyright © 2026 EMR Local
+
+extraMetadata:
+  main: electron/main.js
+
+directories:
+  output: dist
+  buildResources: build-resources
+
+# Strictly whitelist runtime files — never package real .env, data/, old/, or logs
+files:
+  - electron/**/*
+  - src/**/*
+  - public/**/*
+  - server.js
+  - package.json
+  - "!data/**"
+  - "!.env"
+  - "!.env.local"
+  - "!.env.*"
+  - "!old/**"
+  - "!electron-builder/**"
+  - "!ui-preview/**"
+  - "!summarize log/**"
+  - "!scripts/**"
+  - "!main.js"
+  - "!start.bat"
+  - "!build-windows.bat"
+  - "!README.md"
+  - "!AGENTS.md"
+  - "!**/.DS_Store"
+
+extraResources:
+  - from: .env.example
+    to: .env.example
+
+asar: true
+asarUnpack:
+  - "node_modules/better-sqlite3/**/*"
+  - "**/*.node"
+
+npmRebuild: true
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: build-resources/icon.ico
+  artifactName: EMR-Local-Setup-${version}-x64.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: 电子病历工作台
+  uninstallDisplayName: 电子病历工作台
+  deleteAppDataOnUninstall: false
+  installerLanguages:
+    - zh_CN
+  language: "2052"
+  differentialPackage: false

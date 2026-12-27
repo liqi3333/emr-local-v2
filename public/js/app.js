@@ -74,6 +74,7 @@ function renderSidePatients() {
         currentRecordId: null,
         chatMessages: [],
         lastGenerationStats: null,
+        generationStatsByType: {},
       };
       // Clear residual record data so switching patients never leaks another patient's record
       const reg = store.state.recordRegistry;
@@ -181,7 +182,7 @@ function setupCommandPalette() {
           const btn = document.querySelector(`.side-pat-row[data-pid="${CSS.escape(p.id)}"]`);
           if (btn) btn.click();
           else {
-            store.setState({ currentPatient: p, currentRecordId: null, chatMessages: [], lastGenerationStats: null });
+            store.setState({ currentPatient: p, currentRecordId: null, chatMessages: [], lastGenerationStats: null, generationStatsByType: {} });
           }
         },
       });
@@ -280,7 +281,10 @@ async function updateModelBadge() {
       const providerLabel = { openai: 'OpenAI', claude: 'Claude', gemini: 'Gemini', deepseek: 'DeepSeek', openrouter: 'OpenRouter', ollama: 'Ollama', custom: '自定义 OpenAI 兼容' };
       const providerConfig = config[config.defaultProvider];
       if (providerConfig && providerConfig.model) {
-        badge.textContent = `🧠 ${providerLabel[config.defaultProvider] || config.defaultProvider} - ${providerConfig.model}`;
+        const displayLabel = providerConfig.name || providerLabel[config.defaultProvider] || config.defaultProvider;
+        const thinkMap = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'XHigh', max: 'Max', true: 'Think', default: '默认' };
+        const thinkTag = thinkMap[String(config.thinkLevel || '').toLowerCase()] || '';
+        badge.textContent = `🧠 ${displayLabel} - ${providerConfig.model}${thinkTag ? ` · ${thinkTag}` : ''}`;
         return;
       }
     }

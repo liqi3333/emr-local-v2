@@ -16,43 +16,68 @@
 // ──────────────────────────────────────────────
 //  Default configurations from environment
 // ──────────────────────────────────────────────
-const DEFAULTS = {
-  openai: {
-    baseUrl: process.env.OPENAI_BASE_URL || "https://api.openai.com/v1",
-    model: process.env.OPENAI_MODEL || "gpt-5.4",
-    apiKey: process.env.OPENAI_API_KEY || "",
-  },
-  claude: {
-    baseUrl: "https://api.anthropic.com",
-    model: process.env.CLAUDE_MODEL || "claude-sonnet-4-6",
-    apiKey: process.env.CLAUDE_API_KEY || "",
-  },
-  gemini: {
-    baseUrl: "https://generativelanguage.googleapis.com/v1beta",
-    model: process.env.GEMINI_MODEL || "gemini-2.5-flash",
-    apiKey: process.env.GEMINI_API_KEY || "",
-  },
-  deepseek: {
-    baseUrl: process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com/v1",
-    model: process.env.DEEPSEEK_MODEL || "deepseek-v4-flash",
-    apiKey: process.env.DEEPSEEK_API_KEY || "",
-  },
-  openrouter: {
-    baseUrl: process.env.OPENROUTER_BASE_URL || "https://openrouter.ai/api/v1",
-    model: process.env.OPENROUTER_MODEL || "",
-    apiKey: process.env.OPENROUTER_API_KEY || "",
-  },
-  ollama: {
-    baseUrl: process.env.OLLAMA_BASE_URL || "http://localhost:11434/v1",
-    model: process.env.OLLAMA_MODEL || "qwen3:1.7b",
-    apiKey: process.env.OLLAMA_API_KEY || "",
-  },
-  custom: {
-    baseUrl: process.env.CUSTOM_BASE_URL || "",
-    model: process.env.CUSTOM_MODEL || "",
-    apiKey: process.env.CUSTOM_API_KEY || "",
-  },
-};
+// Read defaults dynamically from process.env so GUI updates take effect immediately
+function getProviderDefaults(provider) {
+  switch (provider) {
+    case "openai":
+      return {
+        baseUrl: process.env.OPENAI_BASE_URL || "https://api.openai.com/v1",
+        model: process.env.OPENAI_MODEL || "gpt-5.4",
+        apiKey: process.env.OPENAI_API_KEY || "",
+      };
+    case "claude":
+      return {
+        baseUrl: process.env.CLAUDE_BASE_URL || "https://api.anthropic.com",
+        model: process.env.CLAUDE_MODEL || "claude-sonnet-4-6",
+        apiKey: process.env.CLAUDE_API_KEY || "",
+      };
+    case "gemini":
+      return {
+        baseUrl: process.env.GEMINI_BASE_URL || "https://generativelanguage.googleapis.com/v1beta",
+        model: process.env.GEMINI_MODEL || "gemini-2.5-flash",
+        apiKey: process.env.GEMINI_API_KEY || "",
+      };
+    case "deepseek":
+      return {
+        baseUrl: process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com/v1",
+        model: process.env.DEEPSEEK_MODEL || "deepseek-v4-flash",
+        apiKey: process.env.DEEPSEEK_API_KEY || "",
+      };
+    case "openrouter":
+      return {
+        baseUrl: process.env.OPENROUTER_BASE_URL || "https://openrouter.ai/api/v1",
+        model: process.env.OPENROUTER_MODEL || "",
+        apiKey: process.env.OPENROUTER_API_KEY || "",
+      };
+    case "ollama":
+      return {
+        baseUrl: process.env.OLLAMA_BASE_URL || "http://localhost:11434/v1",
+        model: process.env.OLLAMA_MODEL || "qwen3:1.7b",
+        apiKey: process.env.OLLAMA_API_KEY || "",
+      };
+    case "custom":
+      return {
+        baseUrl: process.env.CUSTOM_BASE_URL || "",
+        model: process.env.CUSTOM_MODEL || "",
+        apiKey: process.env.CUSTOM_API_KEY || "",
+      };
+    default:
+      return { baseUrl: "", model: "", apiKey: "" };
+  }
+}
+
+/**
+ * Resolve configured thinking level from OLLAMA_THINK.
+ * Returns: 'off' | 'default' | 'true' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+ */
+function resolveThinkLevel() {
+  const raw = String(process.env.OLLAMA_THINK ?? "").trim().toLowerCase();
+  if (!raw || raw === "false" || raw === "off" || raw === "none") return "off";
+  if (raw === "default" || raw === "auto" || raw === "inherit") return "default";
+  if (raw === "true") return "true";
+  if (["low", "medium", "high", "xhigh", "max"].includes(raw)) return raw;
+  return "off";
+}
 
 // ──────────────────────────────────────────────
 //  Helpers – build request payload per provider
@@ -104,9 +129,11 @@ function buildRequest({
   temperature = null,
   jsonMode = false,
   jsonSchema = null,
+  includeUsage = true,
 }) {
   const provider = resolveProvider(rawProvider);
-  const config = DEFAULTS[provider];
+  const config = getProviderDefaults(provider);
+  const thinkLevel = resolveThinkLevel();
   const resolvedKey = apiKey || config.apiKey;
   const resolvedBase = baseUrl || config.baseUrl;
   const resolvedModel = model || config.model;
@@ -134,11 +161,15 @@ function buildRequest({
         // OpenAI-compatible endpoint which takes them at the top level.
         options: {},
       };
-      // qwen3 等模型默认开启「思考」，在 CPU 推理下会先输出上千个隐藏
-      // reasoning token（且 content 始终为空，导致生成失败/看似无响应）。
-      // 默认关闭；需要质量优先时在 .env 设置 OLLAMA_THINK=true。
-      if (process.env.OLLAMA_THINK !== "true") {
+      // Multi-level thinking control for Ollama native /api/chat:
+      // off -> think:false, default -> omit (model default), true -> think:true,
+      // low/medium/high/xhigh/max -> think:"<level>".
+      if (thinkLevel === "off") {
         body.think = false;
+      } else if (thinkLevel === "true") {
+        body.think = true;
+      } else if (thinkLevel !== "default") {
+        body.think = thinkLevel;
       }
       if (temp != null) body.options.temperature = temp;
       // top_p is optional and off by default: unset = Ollama's own default.
@@ -184,7 +215,16 @@ function buildRequest({
         messages,
         stream,
       };
+      if (stream && includeUsage) {
+        body.stream_options = { include_usage: true };
+      }
       if (temp != null) body.temperature = temp;
+      // Forward thinking/reasoning effort to OpenAI-compatible endpoints
+      if (["low", "medium", "high", "xhigh", "max"].includes(thinkLevel)) {
+        body.reasoning_effort = thinkLevel;
+      } else if (thinkLevel === "off" && provider === "custom") {
+        body.reasoning_effort = "none";
+      }
       // Opt-in only: not every OpenAI-compatible server accepts this field.
       if (jsonMode && process.env.AI_JSON_MODE === "true") {
         body.response_format = { type: "json_object" };
@@ -333,25 +373,255 @@ function extractStreamChunk(provider, parsed) {
 }
 
 /**
+ * Extract reasoning/thinking text chunk from a single SSE event (used only for
+ * counting stats — never rendered into the visible answer).
+ */
+function extractReasoningChunk(provider, parsed) {
+  if (!parsed) return null;
+  switch (provider) {
+    case "openai":
+    case "deepseek":
+    case "openrouter":
+    case "custom":
+      return parsed.choices?.[0]?.delta?.reasoning_content
+        || parsed.choices?.[0]?.delta?.reasoning
+        || null;
+    case "ollama":
+      return parsed.message?.thinking || null;
+    case "claude":
+      if (parsed.type === "content_block_delta" && parsed.delta?.type === "thinking_delta") {
+        return parsed.delta.thinking || null;
+      }
+      return null;
+    case "gemini": {
+      const chunk = Array.isArray(parsed) ? parsed[0] : parsed;
+      const parts = chunk?.candidates?.[0]?.content?.parts || [];
+      const text = parts.filter((p) => p?.thought).map((p) => p.text || "").join("");
+      return text || null;
+    }
+    default:
+      return null;
+  }
+}
+
+function _num(v) {
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+
+function _extractReasoningLen(provider, data) {
+  if (!data) return 0;
+  switch (provider) {
+    case "openai":
+    case "deepseek":
+    case "openrouter":
+    case "custom": {
+      const msg = data.choices?.[0]?.message;
+      const r = msg?.reasoning_content || msg?.reasoning || "";
+      return typeof r === "string" ? r.length : 0;
+    }
+    case "ollama": {
+      const r = data.message?.thinking || "";
+      return typeof r === "string" ? r.length : 0;
+    }
+    case "claude": {
+      const blocks = Array.isArray(data.content) ? data.content : [];
+      return blocks
+        .filter((c) => c?.type === "thinking")
+        .reduce((sum, c) => sum + (typeof c.thinking === "string" ? c.thinking.length : 0), 0);
+    }
+    default:
+      return 0;
+  }
+}
+
+function _finalizeStats(partial, meta = {}) {
+  const now = Date.now();
+  const wallDurationMs = meta.startedAt ? Math.max(0, now - meta.startedAt) : null;
+  const promptEvalCount = _num(partial.promptEvalCount);
+  const promptTokens = _num(partial.promptTokens) ?? promptEvalCount;
+  const promptCacheTokens = _num(partial.promptCacheTokens);
+  const promptEvalDurationMs = _num(partial.promptEvalDurationMs);
+  const evalCount = _num(partial.evalCount);
+  const evalDurationMs = _num(partial.evalDurationMs);
+
+  const promptPerSecond = _num(partial.promptPerSecond)
+    ?? (promptEvalCount != null && promptEvalDurationMs && promptEvalDurationMs > 0
+      ? promptEvalCount / (promptEvalDurationMs / 1000)
+      : null);
+  const promptMsPerToken = _num(partial.promptMsPerToken)
+    ?? (promptEvalCount && promptEvalCount > 0 && promptEvalDurationMs != null
+      ? promptEvalDurationMs / promptEvalCount
+      : null);
+
+  const tokensPerSecond = _num(partial.tokensPerSecond)
+    ?? (evalCount != null && evalDurationMs && evalDurationMs > 0
+      ? evalCount / (evalDurationMs / 1000)
+      : (evalCount != null && wallDurationMs && wallDurationMs > 0 && !evalDurationMs
+        ? evalCount / (Math.max(1, wallDurationMs - (meta.ttftMs || 0)) / 1000)
+        : null));
+  const evalMsPerToken = _num(partial.evalMsPerToken)
+    ?? (evalCount && evalCount > 0 && evalDurationMs != null
+      ? evalDurationMs / evalCount
+      : null);
+
+  const totalTokens = _num(partial.totalTokens)
+    ?? (promptTokens != null && evalCount != null ? promptTokens + evalCount : null);
+
+  const totalDurationMs = _num(partial.totalDurationMs) ?? wallDurationMs;
+
+  const stats = {
+    provider: partial.provider || meta.provider || null,
+    model: partial.model || meta.model || null,
+    stream: meta.stream === true,
+    thinkLevel: meta.thinkLevel || null,
+    temperature: _num(meta.temperature),
+    jsonMode: meta.jsonMode === true,
+    generatedAt: new Date(now).toISOString(),
+    finishReason: partial.finishReason || null,
+
+    wallDurationMs,
+    totalDurationMs,
+    ttftMs: _num(meta.ttftMs),
+    loadDurationMs: _num(partial.loadDurationMs),
+
+    promptEvalCount,
+    promptTokens,
+    promptCacheTokens,
+    promptEvalDurationMs,
+    promptPerSecond,
+    promptMsPerToken,
+
+    evalCount,
+    evalDurationMs,
+    tokensPerSecond,
+    evalMsPerToken,
+    reasoningTokens: _num(partial.reasoningTokens),
+    reasoningChars: _num(meta.reasoningChars) ?? _num(partial.reasoningChars),
+    totalTokens,
+    outputChars: _num(meta.outputChars) ?? _num(partial.outputChars),
+
+    draftN: _num(partial.draftN),
+    draftAccepted: _num(partial.draftAccepted),
+  };
+
+  if (partial.rawTimings && typeof partial.rawTimings === "object") {
+    stats.rawTimings = partial.rawTimings;
+  }
+  if (partial.rawUsage && typeof partial.rawUsage === "object") {
+    stats.rawUsage = partial.rawUsage;
+  }
+  return stats;
+}
+
+/**
  * Normalize Ollama native stats. Durations are nanoseconds in the API;
  * convert to milliseconds and compute tokens/second.
  */
-function normalizeOllamaStats(data) {
+function normalizeOllamaStats(data = {}, meta = {}) {
   const ms = (ns) => (typeof ns === "number" && Number.isFinite(ns) ? ns / 1e6 : null);
-  const evalCount = typeof data.eval_count === "number" ? data.eval_count : null;
+  const evalCount = _num(data.eval_count);
   const evalDurationMs = ms(data.eval_duration);
-  return {
+  const promptEvalCount = _num(data.prompt_eval_count);
+  const promptEvalDurationMs = ms(data.prompt_eval_duration);
+  return _finalizeStats({
     provider: "ollama",
+    model: data.model || meta.model || null,
+    finishReason: data.done_reason || null,
     totalDurationMs: ms(data.total_duration),
     loadDurationMs: ms(data.load_duration),
-    promptEvalCount: typeof data.prompt_eval_count === "number" ? data.prompt_eval_count : null,
-    promptEvalDurationMs: ms(data.prompt_eval_duration),
+    promptEvalCount,
+    promptTokens: promptEvalCount,
+    promptCacheTokens: _num(data.prompt_eval_cached),
+    promptEvalDurationMs,
     evalCount,
     evalDurationMs,
     tokensPerSecond: evalCount != null && evalDurationMs
       ? evalCount / (evalDurationMs / 1000)
       : null,
-  };
+  }, meta);
+}
+
+/**
+ * Normalize OpenAI-compatible stats (OpenAI, DeepSeek, OpenRouter, llama.cpp / custom).
+ * Captures both llama.cpp `timings` and standard `usage` fields.
+ */
+function normalizeOpenAICompatStats({ provider, model, finishReason, timings, usage } = {}, meta = {}) {
+  const t = timings && typeof timings === "object" ? timings : null;
+  const u = usage && typeof usage === "object" ? usage : null;
+
+  const cacheN = _num(t?.cache_n)
+    ?? _num(u?.prompt_tokens_details?.cached_tokens)
+    ?? _num(u?.prompt_cache_hit_tokens);
+  const promptN = _num(t?.prompt_n);
+  const usagePrompt = _num(u?.prompt_tokens);
+  const promptTokens = usagePrompt ?? (promptN != null ? promptN + (cacheN || 0) : null);
+  const promptEvalCount = promptN ?? usagePrompt;
+  const evalCount = _num(t?.predicted_n) ?? _num(u?.completion_tokens);
+  const reasoningTokens = _num(u?.completion_tokens_details?.reasoning_tokens)
+    ?? _num(u?.reasoning_tokens);
+
+  return _finalizeStats({
+    provider: provider || meta.provider || null,
+    model: model || meta.model || null,
+    finishReason: finishReason || null,
+    totalDurationMs: (t && _num(t.prompt_ms) != null && _num(t.predicted_ms) != null)
+      ? t.prompt_ms + t.predicted_ms
+      : null,
+    promptEvalCount,
+    promptTokens,
+    promptCacheTokens: cacheN,
+    promptEvalDurationMs: _num(t?.prompt_ms),
+    promptPerSecond: _num(t?.prompt_per_second),
+    promptMsPerToken: _num(t?.prompt_per_token_ms),
+    evalCount,
+    evalDurationMs: _num(t?.predicted_ms),
+    tokensPerSecond: _num(t?.predicted_per_second),
+    evalMsPerToken: _num(t?.predicted_per_token_ms),
+    reasoningTokens,
+    totalTokens: _num(u?.total_tokens),
+    draftN: _num(t?.draft_n),
+    draftAccepted: _num(t?.draft_n_accepted),
+    rawTimings: t || undefined,
+    rawUsage: u || undefined,
+  }, meta);
+}
+
+function normalizeClaudeStats({ model, finishReason, usage } = {}, meta = {}) {
+  const u = usage && typeof usage === "object" ? usage : null;
+  const inputTokens = _num(u?.input_tokens);
+  const cacheRead = _num(u?.cache_read_input_tokens);
+  const cacheCreate = _num(u?.cache_creation_input_tokens);
+  const promptTokens = inputTokens != null
+    ? inputTokens + (cacheRead || 0) + (cacheCreate || 0)
+    : null;
+  const evalCount = _num(u?.output_tokens);
+  return _finalizeStats({
+    provider: "claude",
+    model: model || meta.model || null,
+    finishReason: finishReason || null,
+    promptEvalCount: inputTokens,
+    promptTokens,
+    promptCacheTokens: cacheRead,
+    evalCount,
+    totalTokens: promptTokens != null && evalCount != null ? promptTokens + evalCount : null,
+    rawUsage: u || undefined,
+  }, meta);
+}
+
+function normalizeGeminiStats({ model, finishReason, usageMetadata } = {}, meta = {}) {
+  const u = usageMetadata && typeof usageMetadata === "object" ? usageMetadata : null;
+  return _finalizeStats({
+    provider: "gemini",
+    model: model || meta.model || null,
+    finishReason: finishReason || null,
+    promptEvalCount: _num(u?.promptTokenCount),
+    promptTokens: _num(u?.promptTokenCount),
+    promptCacheTokens: _num(u?.cachedContentTokenCount),
+    evalCount: _num(u?.candidatesTokenCount),
+    reasoningTokens: _num(u?.thoughtsTokenCount),
+    totalTokens: _num(u?.totalTokenCount),
+    rawUsage: u || undefined,
+  }, meta);
 }
 
 // ──────────────────────────────────────────────
@@ -450,10 +720,55 @@ function friendlyTimeoutError(err, provider, ms, isStream) {
 //  SSE line reader (async generator)
 // ──────────────────────────────────────────────
 
-async function* readSSEStream(body, provider, onStats, onActivity = null) {
+async function* readSSEStream(body, provider, onStats, onActivity = null, meta = {}) {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+
+  let firstTokenAt = null;
+  let outputChars = 0;
+  let reasoningChars = 0;
+  let lastModel = meta.model || null;
+  let lastFinishReason = null;
+  let lastTimings = null;
+  let lastUsage = null;
+  let ollamaDone = null;
+  let claudeUsage = null;
+  let geminiUsage = null;
+  let statsEmitted = false;
+
+  const markFirstToken = () => {
+    if (firstTokenAt == null && meta.startedAt) {
+      firstTokenAt = Date.now() - meta.startedAt;
+    }
+  };
+
+  const emitFinalStats = () => {
+    if (!onStats || statsEmitted) return;
+    statsEmitted = true;
+    const enrichedMeta = {
+      ...meta,
+      model: lastModel || meta.model,
+      ttftMs: firstTokenAt,
+      outputChars,
+      reasoningChars,
+    };
+    if (provider === "ollama") {
+      onStats(normalizeOllamaStats(ollamaDone || { model: lastModel, done_reason: lastFinishReason }, enrichedMeta));
+    } else if (provider === "claude") {
+      onStats(normalizeClaudeStats({ model: lastModel, finishReason: lastFinishReason, usage: claudeUsage }, enrichedMeta));
+    } else if (provider === "gemini") {
+      onStats(normalizeGeminiStats({ model: lastModel, finishReason: lastFinishReason, usageMetadata: geminiUsage }, enrichedMeta));
+    } else {
+      onStats(normalizeOpenAICompatStats({
+        provider,
+        model: lastModel,
+        finishReason: lastFinishReason,
+        timings: lastTimings,
+        usage: lastUsage,
+      }, enrichedMeta));
+    }
+  };
 
   // Parses one line. Returns { done: true } for the end sentinel, { chunk }
   // for a text chunk, or null when the line carries no text.
@@ -474,11 +789,45 @@ async function* readSSEStream(body, provider, onStats, onActivity = null) {
 
     try {
       const parsed = JSON.parse(payload);
-      if (provider === "ollama" && parsed.done && onStats) {
-        onStats(normalizeOllamaStats(parsed));
+      if (parsed.model) lastModel = parsed.model;
+
+      // Capture provider-specific stats & finish metadata on every event
+      if (provider === "ollama") {
+        if (parsed.done) ollamaDone = parsed;
+        if (parsed.done_reason) lastFinishReason = parsed.done_reason;
+      } else if (provider === "claude") {
+        if (parsed.type === "message_start" && parsed.message) {
+          if (parsed.message.model) lastModel = parsed.message.model;
+          if (parsed.message.usage) claudeUsage = { ...(claudeUsage || {}), ...parsed.message.usage };
+        } else if (parsed.type === "message_delta") {
+          if (parsed.delta?.stop_reason) lastFinishReason = parsed.delta.stop_reason;
+          if (parsed.usage) claudeUsage = { ...(claudeUsage || {}), ...parsed.usage };
+        }
+      } else if (provider === "gemini") {
+        const gObj = Array.isArray(parsed) ? parsed[0] : parsed;
+        if (gObj?.usageMetadata) geminiUsage = gObj.usageMetadata;
+        if (gObj?.modelVersion) lastModel = gObj.modelVersion;
+        if (gObj?.candidates?.[0]?.finishReason) lastFinishReason = gObj.candidates[0].finishReason;
+      } else {
+        if (parsed.timings && typeof parsed.timings === "object") lastTimings = parsed.timings;
+        if (parsed.usage && typeof parsed.usage === "object") lastUsage = parsed.usage;
+        const fr = parsed.choices?.[0]?.finish_reason;
+        if (fr) lastFinishReason = fr;
       }
+
+      const rChunk = extractReasoningChunk(provider, parsed);
+      if (rChunk) {
+        markFirstToken();
+        reasoningChars += rChunk.length;
+      }
+
       const chunk = extractStreamChunk(provider, parsed);
-      return chunk ? { chunk } : null;
+      if (chunk) {
+        markFirstToken();
+        outputChars += chunk.length;
+        return { chunk };
+      }
+      return null;
     } catch {
       // Skip malformed JSON lines
       return null;
@@ -499,7 +848,10 @@ async function* readSSEStream(body, provider, onStats, onActivity = null) {
       for (const line of lines) {
         const result = handleLine(line);
         if (!result) continue;
-        if (result.done) return;
+        if (result.done) {
+          emitFinalStats();
+          return;
+        }
         if (result.chunk) yield result.chunk;
       }
     }
@@ -509,6 +861,7 @@ async function* readSSEStream(body, provider, onStats, onActivity = null) {
       const result = handleLine(buffer);
       if (result && !result.done && result.chunk) yield result.chunk;
     }
+    emitFinalStats();
   } finally {
     reader.releaseLock();
   }
@@ -525,7 +878,7 @@ function hasApiKey(provider, apiKey) {
   // Ollama 是本地服务，不需要 API Key
   if (resolved === "ollama") return true;
   if (apiKey) return true;
-  const config = DEFAULTS[resolved];
+  const config = getProviderDefaults(resolved);
   if (config && config.apiKey) return true;
   return false;
 }
@@ -565,6 +918,7 @@ async function callAI(provider, model, messages, apiKey, baseUrl, onStats = null
       externalSignal: options.signal || null,
     });
     try {
+      const attemptStartedAt = Date.now();
       const response = await fetch(url, {
         method: "POST",
         headers,
@@ -580,12 +934,41 @@ async function callAI(provider, model, messages, apiKey, baseUrl, onStats = null
       }
 
       const data = await response.json();
-      if (resolvedProvider === "ollama" && onStats) {
-        onStats(normalizeOllamaStats(data));
-      }
       const text = extractResponseText(resolvedProvider, data);
       if (!text) {
         throw new Error(`[${resolvedProvider}] Empty response from API`);
+      }
+      if (onStats) {
+        const meta = {
+          provider: resolvedProvider,
+          model: data.model || data.modelVersion || body.model || getProviderDefaults(resolvedProvider).model || null,
+          stream: false,
+          thinkLevel: resolveThinkLevel(),
+          temperature: body.temperature ?? body.options?.temperature ?? body.generationConfig?.temperature ?? null,
+          jsonMode: options.jsonMode === true,
+          startedAt: attemptStartedAt,
+          outputChars: text.length,
+          reasoningChars: _extractReasoningLen(resolvedProvider, data),
+        };
+        if (resolvedProvider === "ollama") {
+          onStats(normalizeOllamaStats(data, meta));
+        } else if (resolvedProvider === "claude") {
+          onStats(normalizeClaudeStats({ model: data.model, finishReason: data.stop_reason, usage: data.usage }, meta));
+        } else if (resolvedProvider === "gemini") {
+          onStats(normalizeGeminiStats({
+            model: data.modelVersion,
+            finishReason: data.candidates?.[0]?.finishReason,
+            usageMetadata: data.usageMetadata,
+          }, meta));
+        } else {
+          onStats(normalizeOpenAICompatStats({
+            provider: resolvedProvider,
+            model: data.model,
+            finishReason: data.choices?.[0]?.finish_reason,
+            timings: data.timings,
+            usage: data.usage,
+          }, meta));
+        }
       }
       return text;
     } catch (err) {
@@ -620,7 +1003,7 @@ async function* streamAI(provider, model, messages, apiKey, baseUrl, onStats = n
   }
 
   const resolvedProvider = resolveProvider(provider);
-  const { url, headers, body } = buildRequest({
+  let req = buildRequest({
     provider,
     model,
     messages,
@@ -630,6 +1013,7 @@ async function* streamAI(provider, model, messages, apiKey, baseUrl, onStats = n
     temperature: options.temperature ?? null,
     jsonMode: options.jsonMode === true,
     jsonSchema: options.jsonSchema || null,
+    includeUsage: true,
   });
 
   // Covers both the initial prefill (no bytes yet) and long pauses.
@@ -644,12 +1028,13 @@ async function* streamAI(provider, model, messages, apiKey, baseUrl, onStats = n
   });
 
   try {
+    const startedAt = Date.now();
     let response;
     try {
-      response = await fetch(url, {
+      response = await fetch(req.url, {
         method: "POST",
-        headers,
-        body: JSON.stringify(body),
+        headers: req.headers,
+        body: JSON.stringify(req.body),
         signal: guard.signal,
       });
     } catch (err) {
@@ -658,9 +1043,37 @@ async function* streamAI(provider, model, messages, apiKey, baseUrl, onStats = n
 
     if (!response.ok) {
       const errorText = await response.text().catch(() => "");
-      throw new Error(
-        `[${resolvedProvider}] HTTP ${response.status}: ${response.statusText} — ${errorText.slice(0, 200)}`,
-      );
+      // Graceful fallback if an OpenAI-compatible server rejects stream_options
+      if (response.status === 400 && req.body.stream_options && /stream_options|include_usage/i.test(errorText)) {
+        req = buildRequest({
+          provider,
+          model,
+          messages,
+          apiKey,
+          baseUrl,
+          stream: true,
+          temperature: options.temperature ?? null,
+          jsonMode: options.jsonMode === true,
+          jsonSchema: options.jsonSchema || null,
+          includeUsage: false,
+        });
+        response = await fetch(req.url, {
+          method: "POST",
+          headers: req.headers,
+          body: JSON.stringify(req.body),
+          signal: guard.signal,
+        });
+        if (!response.ok) {
+          const retryErr = await response.text().catch(() => "");
+          throw new Error(
+            `[${resolvedProvider}] HTTP ${response.status}: ${response.statusText} — ${retryErr.slice(0, 200)}`,
+          );
+        }
+      } else {
+        throw new Error(
+          `[${resolvedProvider}] HTTP ${response.status}: ${response.statusText} — ${errorText.slice(0, 200)}`,
+        );
+      }
     }
 
     if (!response.body) {
@@ -669,7 +1082,17 @@ async function* streamAI(provider, model, messages, apiKey, baseUrl, onStats = n
       );
     }
 
-    yield* readSSEStream(response.body, resolvedProvider, onStats, guard.reset);
+    const meta = {
+      provider: resolvedProvider,
+      model: req.body.model || getProviderDefaults(resolvedProvider).model || null,
+      stream: true,
+      thinkLevel: resolveThinkLevel(),
+      temperature: req.body.temperature ?? req.body.options?.temperature ?? req.body.generationConfig?.temperature ?? null,
+      jsonMode: options.jsonMode === true,
+      startedAt,
+    };
+
+    yield* readSSEStream(response.body, resolvedProvider, onStats, guard.reset, meta);
   } catch (err) {
     throw friendlyTimeoutError(err, resolvedProvider, idleMs, true);
   } finally {
@@ -677,4 +1100,14 @@ async function* streamAI(provider, model, messages, apiKey, baseUrl, onStats = n
   }
 }
 
-module.exports = { callAI, streamAI, resolveProvider, hasApiKey, buildRequest };
+module.exports = {
+  callAI,
+  streamAI,
+  resolveProvider,
+  hasApiKey,
+  buildRequest,
+  normalizeOllamaStats,
+  normalizeOpenAICompatStats,
+  normalizeClaudeStats,
+  normalizeGeminiStats,
+};

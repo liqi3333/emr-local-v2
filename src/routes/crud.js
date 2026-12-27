@@ -194,6 +194,12 @@ router.post('/records', (req, res) => {
     if (req.body.recordDateTime) {
       record.recordDateTime = String(req.body.recordDateTime);
     }
+    if (req.body.generationStats && typeof req.body.generationStats === 'object' && !Array.isArray(req.body.generationStats)) {
+      const serialized = JSON.stringify(req.body.generationStats);
+      if (serialized.length <= 16_384) {
+        record._generationStats = req.body.generationStats;
+      }
+    }
 
     const recordId = db.saveRecord(record, typeConfig);
 

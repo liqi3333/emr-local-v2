@@ -295,6 +295,103 @@ function cleanReply(text, candidate) {
     .trim();
 }
 
+/** Strip <think>...</think> reasoning blocks emitted by local reasoning models. */
+export function stripThinkTags(text) {
+  if (!text || typeof text !== 'string') return '';
+  // Remove complete <think>...</think> blocks
+  let out = text.replace(/<think>[\s\S]*?<\/think>/gi, '');
+  // If an unclosed <think> remains (streaming or truncated), drop from it to the end
+  const openIdx = out.search(/<think>/i);
+  if (openIdx >= 0) out = out.slice(0, openIdx);
+  return out.trim();
+}
+
+/**
+ * Fallback parser for non-JSON replies formatted as labeled Chinese sections:
+ *   主诉：发现右上腹痛2天
+ *   **现病史**：患者于2天前...
+ *   ## 辅助检查\n暂缺
+ *   【术前诊断】急性胆囊炎
+ * Only matches exact known labels from the active typeConfig to avoid
+ * mis-parsing normal prose.
+ */
+function parseLabeledText(text, keys, labelToKey) {
+  if (!text || labelToKey.size === 0) return null;
+
+  const lines = text.split(/\r?\n/);
+  const result = {};
+  let currentKey = null;
+  let buffer = [];
+
+  const flush = () => {
+    if (!currentKey) return;
+    const val = buffer.join('\n').trim();
+    if (val) result[currentKey] = result[currentKey] ? `${result[currentKey]}\n${val}` : val;
+    currentKey = null;
+    buffer = [];
+  };
+
+  // Exact labels sorted longest-first so "术前诊断" matches before "诊断".
+  const labels = Array.from(labelToKey.keys()).sort((a, b) => b.length - a.length);
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      if (currentKey) buffer.push('');
+      continue;
+    }
+
+    // Remove leading markdown heading/list markers and surrounding bold/brackets
+    const stripped = trimmed
+      .replace(/^#{1,6}\s+/, '')
+      .replace(/^(?:[-*•]|\d+[.、)）])\s*/, '')
+      .replace(/^\*{1,2}([^*]+?)\*{1,2}/, '$1')
+      .trim();
+
+    let matched = false;
+    // Pattern 1: 【标签】内容 或 [标签]内容
+    const bracketMatch = stripped.match(/^[【\[]([^】\]]+)[】\]]\s*[：:]?\s*(.*)$/);
+    if (bracketMatch) {
+      const candidateLabel = bracketMatch[1].trim();
+      const k = labelToKey.get(candidateLabel);
+      if (k && keys.has(k)) {
+        flush();
+        currentKey = k;
+        if (bracketMatch[2].trim()) buffer.push(bracketMatch[2].trim());
+        matched = true;
+      }
+    }
+
+    // Pattern 2: 标签：内容  或 单独一行标签
+    if (!matched) {
+      for (const label of labels) {
+        if (stripped === label || stripped === `${label}：` || stripped === `${label}:`) {
+          flush();
+          currentKey = labelToKey.get(label);
+          matched = true;
+          break;
+        }
+        const re = new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*[：:]\\s*(.*)$`);
+        const m = stripped.match(re);
+        if (m) {
+          flush();
+          currentKey = labelToKey.get(label);
+          if (m[1].trim()) buffer.push(m[1].trim());
+          matched = true;
+          break;
+        }
+      }
+    }
+
+    if (!matched && currentKey) {
+      buffer.push(rawLine);
+    }
+  }
+
+  flush();
+  return Object.keys(result).length > 0 ? result : null;
+}
+
 /**
  * @param {string} content - full assistant reply
  * @param {{ fields?: Array<{key: string, label?: string}> }} [typeConfig]
@@ -302,8 +399,8 @@ function cleanReply(text, candidate) {
  * @returns {{ parsed: object|null, cleaned: string }}
  */
 export function parseEmrUpdate(content, typeConfig = null) {
-  const text = content || '';
-  if (!text.trim()) return { parsed: null, cleaned: '' };
+  const text = stripThinkTags(content || '');
+  if (!text) return { parsed: null, cleaned: '' };
 
   const { keys, labelToKey } = buildFieldIndex(typeConfig);
   const candidates = collectCandidates(text).sort((a, b) => b.start - a.start);
@@ -314,6 +411,12 @@ export function parseEmrUpdate(content, typeConfig = null) {
     const mapped = mapToFields(parsed, keys, labelToKey);
     if (!mapped) continue;
     return { parsed: mapped, cleaned: cleanReply(text, candidate) };
+  }
+
+  // Fallback: extract labeled Chinese sections (主诉：... / ## 现病史 / 【诊断】...)
+  const labeled = parseLabeledText(text, keys, labelToKey);
+  if (labeled) {
+    return { parsed: labeled, cleaned: '' };
   }
 
   return { parsed: null, cleaned: text };
